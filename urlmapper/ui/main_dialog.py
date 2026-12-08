@@ -1,0 +1,1345 @@
+"""主对话框：应用列表 + 每个应用的设置 + 实时活动。"""
+
+from __future__ import annotations
+
+import os
+import time
+from pathlib import Path
+
+from PyQt5.QtCore import QEvent, QFileInfo, QObject, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QIcon, QKeySequence, QPalette
+from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFileIconProvider,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QStyle,
+    QSystemTrayIcon,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..config import AppEntry, Store, ca_dir, port_available
+from ..launcher import AppProcess, proxy_environment
+from ..mitm import MitmManager
+from ..proxy_server import ProxyServer
+from ..resources import icon_path
+from .cert_dialog import CertDialog
+from .rule_dialog import RuleDialog
+
+APP_ROLE = Qt.UserRole + 1
+ACTIVITY_LIMIT = 200
+
+FONT_MONO = "Consolas"
+
+LIGHT_QSS = """
+QPushButton { padding: 5px 12px; }
+QPushButton#primary {
+    background: #2d7ff9; color: white; border: none; border-radius: 4px;
+    padding: 8px 20px; font-weight: 600;
+}
+QPushButton#primary:disabled { background: #b9cdf0; }
+QListWidget { border: 1px solid #d7dce3; border-radius: 6px; }
+QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #f0f2f5; }
+QListWidget::item:selected { background: #e8f0fe; color: #111; }
+QTableWidget {
+    border: 1px solid #d7dce3; border-radius: 4px;
+    gridline-color: #eef1f5; selection-background-color: #e8f0fe;
+}
+QHeaderView::section {
+    background: #f5f7fa; border: none; border-right: 1px solid #dde3ea;
+    border-bottom: 1px solid #e1e5ea;
+    padding: 4px 6px; font-weight: 600;
+}
+QLineEdit { padding: 4px 6px; border: 1px solid #cfd6de; border-radius: 4px; }
+QLineEdit:disabled { background: #f3f4f6; color: #888; }
+QCheckBox { spacing: 6px; }
+QMenu { background: #ffffff; border: 1px solid #d7dce3; }
+QMenu::item:selected { background: #e8f0fe; color: #111; }
+"""
+
+DARK_QSS = """
+QWidget { color: #e6e7e9; }
+QDialog { background: #1e2023; }
+QPushButton {
+    padding: 5px 12px; background: #2d3035; border: 1px solid #42464c;
+    border-radius: 4px; color: #e6e7e9;
+}
+QPushButton:hover { background: #363a40; }
+QPushButton:disabled { color: #7a7d82; }
+QPushButton#primary {
+    background: #2d7ff9; color: white; border: none; border-radius: 4px;
+    padding: 8px 20px; font-weight: 600;
+}
+QPushButton#primary:disabled { background: #3c5478; color: #b9c1cc; }
+QListWidget, QTableWidget, QPlainTextEdit { background: #26282c; border: 1px solid #3a3d42; }
+QListWidget { border-radius: 6px; }
+QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #2d3034; }
+QListWidget::item:selected { background: #2f4f7d; color: #ffffff; }
+QTableWidget { gridline-color: #303338; selection-background-color: #2f4f7d; }
+QHeaderView::section {
+    background: #2b2e33; color: #d8dade; border: none; border-right: 1px solid #3f434a;
+    border-bottom: 1px solid #3a3d42;
+    padding: 4px 6px; font-weight: 600;
+}
+QLineEdit {
+    padding: 4px 6px; border: 1px solid #43474d; border-radius: 4px;
+    background: #26282c; color: #e6e7e9;
+}
+QLineEdit:disabled { background: #232528; color: #7a7d82; }
+QCheckBox { spacing: 6px; }
+QMenu { background: #26282c; border: 1px solid #3a3d42; color: #e6e7e9; }
+QMenu::item:selected { background: #2f4f7d; }
+QToolTip { background: #2b2e33; color: #e6e7e9; border: 1px solid #45494f; }
+QSplitter::handle { background: #2a2c30; }
+QScrollBar:vertical { background: #1e2023; width: 12px; margin: 0; }
+QScrollBar::handle:vertical { background: #3f434a; border-radius: 5px; min-height: 24px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: #1e2023; height: 12px; }
+QScrollBar::handle:horizontal { background: #3f434a; border-radius: 5px; min-width: 24px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+"""
+
+
+def human_size(value: int | float) -> str:
+    number = float(value or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if number < 1024 or unit == "GB":
+            if unit == "B":
+                return f"{number:.0f} B"
+            return f"{number:.1f} {unit}"
+        number /= 1024
+    return f"{number:.1f} GB"
+
+
+def detect_system_proxy() -> str:
+    """读取 Windows 当前的系统代理地址（未启用返回空字符串）。"""
+    if os.name != "nt":
+        return ""
+    try:
+        import winreg
+    except ImportError:  # pragma: no cover
+        return ""
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ) as key:
+            try:
+                enabled = winreg.QueryValueEx(key, "ProxyEnable")[0]
+            except OSError:
+                enabled = 0
+            if not enabled:
+                return ""
+            try:
+                server = str(winreg.QueryValueEx(key, "ProxyServer")[0])
+            except OSError:
+                return ""
+    except OSError:
+        return ""
+    if "=" in server:
+        mapping = {}
+        for part in server.split(";"):
+            if "=" in part:
+                scheme, _, address = part.partition("=")
+                mapping[scheme.strip().lower()] = address.strip()
+        server = mapping.get("https") or mapping.get("http") or ""
+    server = server.strip()
+    if not server:
+        return ""
+    if "://" in server:
+        server = server.split("://", 1)[1]
+    return server
+
+
+class EventBridge(QObject):
+    """把代理线程的事件安全地投递到 UI 线程。"""
+
+    event = pyqtSignal(dict)
+
+
+class LogDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("运行日志")
+        self.resize(760, 420)
+        layout = QVBoxLayout(self)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 12px;")
+        layout.addWidget(self.text)
+
+    def set_lines(self, lines: list[str]) -> None:
+        self.text.setPlainText("\n".join(lines))
+        self.text.verticalScrollBar().setValue(self.text.verticalScrollBar().maximum())
+
+
+class CopyableTable(QTableWidget):
+    """支持 Ctrl+C 与右键菜单复制的表格。"""
+
+    def __init__(self, rows: int, columns: int, parent=None):
+        super().__init__(rows, columns, parent)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
+
+    def keyPressEvent(self, event):  # noqa: N802 - Qt 命名
+        if event.matches(QKeySequence.Copy):
+            self.copy_selection()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _row_text(self, row: int) -> str:
+        cells = []
+        for column in range(self.columnCount()):
+            item = self.item(row, column)
+            cells.append(item.text() if item is not None else "")
+        return "\t".join(cells)
+
+    def _selected_rows(self) -> list[int]:
+        rows = sorted({index.row() for index in self.selectedIndexes()})
+        if not rows and self.currentRow() >= 0:
+            rows = [self.currentRow()]
+        return rows
+
+    def copy_selection(self) -> str:
+        text = "\n".join(self._row_text(row) for row in self._selected_rows())
+        if text:
+            QApplication.clipboard().setText(text)
+        return text
+
+    def copy_column(self, column: int) -> str:
+        rows = self._selected_rows() if self.selectedIndexes() else list(range(self.rowCount()))
+        values = []
+        for row in rows:
+            item = self.item(row, column)
+            if item is not None and item.text():
+                values.append(item.text())
+        text = "\n".join(values)
+        if text:
+            QApplication.clipboard().setText(text)
+        return text
+
+    def copy_all(self) -> str:
+        text = "\n".join(self._row_text(row) for row in range(self.rowCount()))
+        if text:
+            QApplication.clipboard().setText(text)
+        return text
+
+    def _show_context_menu(self, position) -> None:
+        menu = QMenu(self)
+        copy_rows = menu.addAction("复制选中行")
+        copy_addr = menu.addAction("复制地址")
+        copy_all = menu.addAction("复制全部")
+        for action in (copy_rows, copy_addr, copy_all):
+            action.setEnabled(self.rowCount() > 0)
+        chosen = menu.exec_(self.viewport().mapToGlobal(position))
+        if chosen == copy_rows:
+            self.copy_selection()
+        elif chosen == copy_addr:
+            self.copy_column(1)
+        elif chosen == copy_all:
+            self.copy_all()
+
+
+class MainDialog(QDialog):
+    ACTIVITY_DEFAULT_WIDTHS = [86, 380, 60, 170, 150]
+    RULE_DEFAULT_WIDTHS = [64, 300, 300]
+
+    def __init__(self, store: Store, parent=None):
+        super().__init__(parent)
+        self.store = store
+        self._servers: dict[str, ProxyServer] = {}
+        self._procs: dict[str, AppProcess] = {}
+        self._states: dict[str, str] = {}
+        self._activity: dict[str, list[dict]] = {}
+        self._log_lines: list[str] = []
+        self._log_dialog: LogDialog | None = None
+        self._loading = False
+        self._last_dir = str(Path.home())
+        self._mitm = MitmManager(ca_dir())
+        self._icon_provider = QFileIconProvider()
+        self._bridge = EventBridge(self)
+        self._bridge.event.connect(self._on_proxy_event)
+        self._app = QApplication.instance()
+        self._light_palette = QPalette(self._app.palette())
+        self._tray: QSystemTrayIcon | None = None
+        self._tray_hint_shown = False
+        self._pending_fit: list[tuple[QTableWidget, list[int]]] = []
+
+        self.setWindowTitle("URLMapper · 应用下载地址与重定向")
+        self.setMinimumSize(780, 540)
+        self.resize(940, 700)
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowMinimizeButtonHint
+            | Qt.WindowMaximizeButtonHint
+            | Qt.WindowCloseButtonHint
+        )
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        icon = icon_path()
+        if icon is not None:
+            self.setWindowIcon(QIcon(str(icon)))
+
+        self._build_ui()
+        self._apply_theme()
+        self._setup_tray()
+        self._restore_geometry()
+        self._refresh_app_list()
+
+    # ------------------------------------------------------------------ 主题
+    def _dark_palette(self) -> QPalette:
+        palette = QPalette()
+        palette.setColor(QPalette.Window, QColor("#1e2023"))
+        palette.setColor(QPalette.WindowText, QColor("#e6e7e9"))
+        palette.setColor(QPalette.Base, QColor("#26282c"))
+        palette.setColor(QPalette.AlternateBase, QColor("#2a2d31"))
+        palette.setColor(QPalette.ToolTipBase, QColor("#2b2e33"))
+        palette.setColor(QPalette.ToolTipText, QColor("#e6e7e9"))
+        palette.setColor(QPalette.Text, QColor("#e6e7e9"))
+        palette.setColor(QPalette.Button, QColor("#2d3035"))
+        palette.setColor(QPalette.ButtonText, QColor("#e6e7e9"))
+        palette.setColor(QPalette.BrightText, QColor("#ff6b6b"))
+        palette.setColor(QPalette.Link, QColor("#6ea8ff"))
+        palette.setColor(QPalette.Highlight, QColor("#2f4f7d"))
+        palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+        for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText):
+            palette.setColor(QPalette.Disabled, role, QColor("#7a7d82"))
+        palette.setColor(QPalette.PlaceholderText, QColor("#8a8f96"))
+        return palette
+
+    def _apply_theme(self) -> None:
+        dark = self.store.theme == "dark"
+        self._app.setPalette(self._dark_palette() if dark else self._light_palette)
+        self._app.setStyleSheet(DARK_QSS if dark else LIGHT_QSS)
+        self._apply_title_bar(dark)
+        if hasattr(self, "theme_btn"):
+            self.theme_btn.setText("切换浅色主题" if dark else "切换深色主题")
+        if hasattr(self, "activity_hint"):
+            self.activity_hint.setStyleSheet(f"color:{self._muted_color()}; font-size:12px;")
+        if hasattr(self, "act_table"):
+            self._rebuild_activity(self._current_id())
+            app = self._current_app()
+            if app is not None:
+                self._update_action_state(app)
+
+    def _apply_title_bar(self, dark: bool) -> None:
+        """让 Windows 标题栏跟随深色主题（失败时静默忽略）。"""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+
+            value = ctypes.c_int(1 if dark else 0)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                int(self.winId()), 20, ctypes.byref(value), ctypes.sizeof(value)
+            )
+        except Exception:
+            pass
+
+    def _toggle_theme(self) -> None:
+        self.store.theme = "light" if self.store.theme == "dark" else "dark"
+        self.store.save()
+        self._apply_theme()
+
+    # ------------------------------------------------------------------ 构建界面
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 10)
+        root.setSpacing(8)
+
+        vertical = QSplitter(Qt.Vertical)
+        top = QSplitter(Qt.Horizontal)
+        top.addWidget(self._build_left())
+        top.addWidget(self._build_panel())
+        top.setStretchFactor(0, 0)
+        top.setStretchFactor(1, 1)
+        top.setSizes([260, 660])
+        vertical.addWidget(top)
+        vertical.addWidget(self._build_activity())
+        vertical.setStretchFactor(0, 3)
+        vertical.setStretchFactor(1, 2)
+        vertical.setSizes([430, 220])
+        root.addWidget(vertical, 1)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(10)
+        self.tray_check = QCheckBox("最小化到托盘")
+        self.tray_check.setChecked(self.store.minimize_to_tray)
+        self.tray_check.toggled.connect(self._on_tray_toggled)
+        self.theme_btn = QPushButton("切换深色主题")
+        self.theme_btn.clicked.connect(self._toggle_theme)
+        bottom.addWidget(self.tray_check)
+        bottom.addWidget(self.theme_btn)
+        bottom.addStretch(1)
+        root.addLayout(bottom)
+
+        self._set_panel_enabled(False)
+
+    def _build_left(self) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(8)
+
+        title = QLabel("应用")
+        title.setStyleSheet("font-weight:600;")
+        layout.addWidget(title)
+
+        self.app_list = QListWidget()
+        self.app_list.setIconSize(QSize(30, 30))
+        self.app_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.app_list.currentRowChanged.connect(self._on_app_changed)
+        layout.addWidget(self.app_list, 1)
+
+        buttons = QHBoxLayout()
+        self.add_btn = QPushButton("添加应用…")
+        self.add_btn.clicked.connect(self._add_app)
+        self.remove_btn = QPushButton("移除")
+        self.remove_btn.clicked.connect(self._remove_app)
+        buttons.addWidget(self.add_btn)
+        buttons.addWidget(self.remove_btn)
+        layout.addLayout(buttons)
+        return box
+
+    def _build_panel(self) -> QWidget:
+        panel = QWidget()
+        self.panel = panel
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        path_row = QHBoxLayout()
+        path_label = QLabel("程序")
+        path_label.setFixedWidth(56)
+        self.path_edit = QLineEdit()
+        self.path_edit.setReadOnly(True)
+        self.browse_btn = QPushButton("浏览…")
+        self.browse_btn.clicked.connect(self._browse_program)
+        path_row.addWidget(path_label)
+        path_row.addWidget(self.path_edit, 1)
+        path_row.addWidget(self.browse_btn)
+        layout.addLayout(path_row)
+
+        args_row = QHBoxLayout()
+        args_label = QLabel("参数")
+        args_label.setFixedWidth(56)
+        self.args_edit = QLineEdit()
+        self.args_edit.setPlaceholderText("可留空；需要时按 Windows 习惯填写，如 --threads 8")
+        self.args_edit.editingFinished.connect(self._on_args_edited)
+        args_row.addWidget(args_label)
+        args_row.addWidget(self.args_edit, 1)
+        layout.addLayout(args_row)
+
+        rules_label = QLabel("重定向地址")
+        rules_label.setStyleSheet("font-weight:600; margin-top:4px;")
+        layout.addWidget(rules_label)
+
+        self.rule_table = QTableWidget(0, 3)
+        self.rule_table.setHorizontalHeaderLabels(["启用", "原地址", "改为"])
+        self.rule_table.verticalHeader().setVisible(False)
+        self.rule_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.rule_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.rule_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.rule_table.setShowGrid(False)
+        self.rule_table.setToolTip("表头分隔线可拖动调整列宽，双击分隔线按内容自适应")
+        self._setup_table_header(self.rule_table, self.RULE_DEFAULT_WIDTHS, "rule_widths")
+        self.rule_table.itemChanged.connect(self._on_rule_item_changed)
+        self.rule_table.cellDoubleClicked.connect(lambda _row, _col: self._edit_rule())
+        layout.addWidget(self.rule_table, 1)
+
+        rule_buttons = QHBoxLayout()
+        self.add_rule_btn = QPushButton("＋ 添加…")
+        self.add_rule_btn.clicked.connect(self._add_rule)
+        self.edit_rule_btn = QPushButton("编辑…")
+        self.edit_rule_btn.clicked.connect(self._edit_rule)
+        self.del_rule_btn = QPushButton("删除")
+        self.del_rule_btn.clicked.connect(self._delete_rule)
+        rule_buttons.addWidget(self.add_rule_btn)
+        rule_buttons.addWidget(self.edit_rule_btn)
+        rule_buttons.addWidget(self.del_rule_btn)
+        rule_buttons.addStretch(1)
+        layout.addLayout(rule_buttons)
+
+        mitm_row = QHBoxLayout()
+        self.mitm_check = QCheckBox("解密 HTTPS（看到完整地址，支持跨域名改写）")
+        self.mitm_check.toggled.connect(self._on_mitm_toggled)
+        self.cert_btn = QPushButton("管理证书…")
+        self.cert_btn.clicked.connect(self._open_cert_dialog)
+        mitm_row.addWidget(self.mitm_check)
+        mitm_row.addWidget(self.cert_btn)
+        mitm_row.addStretch(1)
+        layout.addLayout(mitm_row)
+
+        upstream_row = QHBoxLayout()
+        self.upstream_check = QCheckBox("经系统代理转发")
+        self.upstream_check.toggled.connect(self._on_upstream_toggled)
+        self.upstream_edit = QLineEdit()
+        self.upstream_edit.setPlaceholderText("127.0.0.1:7897")
+        self.upstream_edit.setFixedWidth(190)
+        self.upstream_edit.editingFinished.connect(self._on_upstream_edited)
+        upstream_row.addWidget(self.upstream_check)
+        upstream_row.addWidget(self.upstream_edit)
+        upper_hint = QLabel("（目标程序原本要靠代理才能联网时勾选）")
+        upper_hint.setStyleSheet("color:#888;")
+        upstream_row.addWidget(upper_hint)
+        upstream_row.addStretch(1)
+        layout.addLayout(upstream_row)
+
+        action_row = QHBoxLayout()
+        self.start_btn = QPushButton("▶ 启动应用")
+        self.start_btn.setObjectName("primary")
+        self.start_btn.clicked.connect(self._start_app)
+        self.stop_btn = QPushButton("■ 结束应用")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self._stop_app)
+        self.status_label = QLabel("未启动")
+        self.status_label.setStyleSheet("color:#666;")
+        action_row.addWidget(self.start_btn)
+        action_row.addWidget(self.stop_btn)
+        action_row.addStretch(1)
+        action_row.addWidget(self.status_label)
+        layout.addLayout(action_row)
+        return panel
+
+    def _build_activity(self) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(4)
+
+        head = QHBoxLayout()
+        title = QLabel("活动（实时显示下载目标地址）")
+        title.setStyleSheet("font-weight:600;")
+        hint = QLabel("拖动表头分隔线可单独调整列宽，双击分隔线按内容自适应；右键表头可恢复默认")
+        hint.setStyleSheet(f"color:{self._muted_color()}; font-size:12px;")
+        self.activity_hint = hint
+        self.clear_activity_btn = QPushButton("清空")
+        self.clear_activity_btn.clicked.connect(self._clear_activity)
+        self.log_btn = QPushButton("日志…")
+        self.log_btn.clicked.connect(self._show_log)
+        head.addWidget(title)
+        head.addSpacing(10)
+        head.addWidget(hint)
+        head.addStretch(1)
+        head.addWidget(self.clear_activity_btn)
+        head.addWidget(self.log_btn)
+        layout.addLayout(head)
+
+        self.act_table = CopyableTable(0, 5)
+        self.act_table.setHorizontalHeaderLabels(["时间", "地址", "动作", "改写为", "状态"])
+        self.act_table.verticalHeader().setVisible(False)
+        self.act_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.act_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.act_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.act_table.setWordWrap(False)
+        self.act_table.setShowGrid(False)
+        self.act_table.setTextElideMode(Qt.ElideMiddle)
+        self.act_table.setToolTip("Ctrl+C 或右键可复制；拖动表头分隔线调整列宽，双击分隔线按内容自适应")
+        self._setup_table_header(self.act_table, self.ACTIVITY_DEFAULT_WIDTHS, "activity_widths")
+        header = self.act_table.horizontalHeader()
+        header.setContextMenuPolicy(Qt.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._show_activity_header_menu)
+        layout.addWidget(self.act_table, 1)
+        return box
+
+    def _setup_table_header(self, table: QTableWidget, defaults: list[int], store_key: str) -> None:
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setStretchLastSection(False)
+        header.setSectionsMovable(False)
+        header.setHighlightSections(False)
+        header.setMinimumSectionSize(44)
+        header.setMinimumHeight(26)
+        header.setToolTip("拖动列与列之间的分隔线可单独调整宽度；双击分隔线按内容自适应")
+        header.sectionHandleDoubleClicked.connect(lambda index: table.resizeColumnToContents(index))
+        saved = self.store.window.get(store_key)
+        widths = list(defaults)
+        if isinstance(saved, list) and len(saved) == len(defaults) and all(
+            isinstance(value, int) and value > 20 for value in saved
+        ):
+            widths = saved
+        else:
+            self._pending_fit.append((table, list(defaults)))
+        for column, width in enumerate(widths):
+            table.setColumnWidth(column, width)
+
+    @staticmethod
+    def _distribute_widths(table: QTableWidget, defaults: list[int]) -> None:
+        available = max(0, table.viewport().width() - 2)
+        total = sum(defaults)
+        if available <= 0 or total <= 0:
+            return
+        ratio = available / total
+        for column, width in enumerate(defaults):
+            table.setColumnWidth(column, max(40, int(width * ratio)))
+
+    def _show_activity_header_menu(self, position) -> None:
+        header = self.act_table.horizontalHeader()
+        menu = QMenu(self)
+        reset_action = menu.addAction("恢复默认列宽")
+        fit_action = menu.addAction("按内容自动调整")
+        spread_action = menu.addAction("平均分配列宽")
+        chosen = menu.exec_(header.mapToGlobal(position))
+        if chosen == reset_action:
+            for column, width in enumerate(self.ACTIVITY_DEFAULT_WIDTHS):
+                self.act_table.setColumnWidth(column, width)
+        elif chosen == fit_action:
+            self.act_table.resizeColumnsToContents()
+        elif chosen == spread_action:
+            width = max(60, self.act_table.viewport().width() // self.act_table.columnCount())
+            for column in range(self.act_table.columnCount()):
+                self.act_table.setColumnWidth(column, width)
+
+    # ------------------------------------------------------------------ 应用列表
+    def _item_text(self, app: AppEntry) -> str:
+        state = self._states.get(app.id)
+        if state is None:
+            state = "运行中" if app.id in self._procs else "未启动"
+        return f"{app.name}\n{app.port} · {len(app.rules)} 条规则 · {state}"
+
+    def _refresh_app_list(self) -> None:
+        current = self._current_id()
+        self.app_list.blockSignals(True)
+        self.app_list.clear()
+        for app in self.store.apps:
+            item = QListWidgetItem(self._item_text(app))
+            item.setData(APP_ROLE, app.id)
+            try:
+                item.setIcon(self._icon_provider.icon(QFileInfo(app.path)))
+            except Exception:
+                pass
+            self.app_list.addItem(item)
+        self.app_list.blockSignals(False)
+
+        if not self.store.apps:
+            self._set_panel_enabled(False)
+            self._fill_panel(None)
+            return
+        index = 0
+        if current:
+            for row, app in enumerate(self.store.apps):
+                if app.id == current:
+                    index = row
+                    break
+        self.app_list.setCurrentRow(index)
+        self._on_app_changed()
+
+    def _refresh_item(self, app: AppEntry) -> None:
+        for row in range(self.app_list.count()):
+            item = self.app_list.item(row)
+            if item and item.data(APP_ROLE) == app.id:
+                item.setText(self._item_text(app))
+                return
+
+    def _selected_item(self) -> QListWidgetItem | None:
+        return self.app_list.currentItem()
+
+    def _current_id(self) -> str | None:
+        item = self._selected_item()
+        if item is None:
+            return None
+        return item.data(APP_ROLE)
+
+    def _current_app(self) -> AppEntry | None:
+        app_id = self._current_id()
+        return self.store.find(app_id) if app_id else None
+
+    def _select_app(self, app_id: str) -> None:
+        for row in range(self.app_list.count()):
+            item = self.app_list.item(row)
+            if item and item.data(APP_ROLE) == app_id:
+                self.app_list.setCurrentRow(row)
+                return
+
+    def _on_app_changed(self) -> None:
+        app = self._current_app()
+        self._fill_panel(app)
+
+    def _fill_panel(self, app: AppEntry | None) -> None:
+        self._loading = True
+        try:
+            if app is None:
+                self.path_edit.clear()
+                self.args_edit.clear()
+                self.rule_table.setRowCount(0)
+                self.mitm_check.setChecked(False)
+                self.upstream_check.setChecked(False)
+                self.upstream_edit.clear()
+                self.upstream_edit.setEnabled(False)
+                self.act_table.setRowCount(0)
+                self.status_label.setText("未选择应用")
+                self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+                return
+
+            self._set_panel_enabled(True)
+            self.path_edit.setText(app.path)
+            self.args_edit.setText(app.args)
+            self.mitm_check.setChecked(app.mitm)
+            self.upstream_check.setChecked(app.use_upstream)
+            self.upstream_edit.setEnabled(app.use_upstream)
+            if app.upstream:
+                self.upstream_edit.setText(app.upstream)
+
+            self.rule_table.setRowCount(len(app.rules))
+            for row, rule in enumerate(app.rules):
+                check = QTableWidgetItem()
+                check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                check.setCheckState(Qt.Checked if rule.enabled else Qt.Unchecked)
+                check.setData(Qt.UserRole, row)
+                self.rule_table.setItem(row, 0, check)
+                self.rule_table.setItem(row, 1, QTableWidgetItem(rule.from_addr))
+                self.rule_table.setItem(row, 2, QTableWidgetItem(rule.to_addr))
+            self._rebuild_activity(app.id)
+            self._update_action_state(app)
+        finally:
+            self._loading = False
+
+    def _set_panel_enabled(self, enabled: bool) -> None:
+        for widget in (
+            self.path_edit,
+            self.args_edit,
+            self.browse_btn,
+            self.rule_table,
+            self.add_rule_btn,
+            self.edit_rule_btn,
+            self.del_rule_btn,
+            self.mitm_check,
+            self.cert_btn,
+            self.upstream_check,
+            self.upstream_edit,
+            self.start_btn,
+            self.stop_btn,
+        ):
+            widget.setEnabled(enabled)
+        if not enabled:
+            self.status_label.setText("先在左侧添加要重定向的应用")
+            self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+
+    def _update_action_state(self, app: AppEntry) -> None:
+        running = app.id in self._procs
+        self.start_btn.setEnabled(not running)
+        self.stop_btn.setEnabled(running)
+        state = self._states.get(app.id) or ("运行中" if running else "未启动")
+        if running:
+            self.status_label.setText(f"{state} · 代理端口 {app.port}")
+            self.status_label.setStyleSheet(f"color:{self._ok_color()};")
+        else:
+            self.status_label.setText(state)
+            self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+
+    # ------------------------------------------------------------------ 主题色
+    def _is_dark(self) -> bool:
+        return self.store.theme == "dark"
+
+    def _muted_color(self) -> str:
+        return "#9aa0a6" if self._is_dark() else "#666666"
+
+    def _ok_color(self) -> str:
+        return "#3fb950" if self._is_dark() else "#1e8449"
+
+    def _error_color(self) -> QColor:
+        return QColor("#f2777a" if self._is_dark() else "#c0392b")
+
+    def _text_color(self) -> QColor:
+        return QColor("#e6e7e9" if self._is_dark() else "#222222")
+
+    def _accent_color(self) -> QColor:
+        return QColor("#6ea8ff" if self._is_dark() else "#1f5fd6")
+
+    # ------------------------------------------------------------------ 添加/移除应用
+    def _add_app(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择要重定向的应用", self._last_dir, "程序 (*.exe);;所有文件 (*.*)"
+        )
+        if not path:
+            return
+        self._last_dir = str(Path(path).parent)
+        existing = self.store.find_by_path(path)
+        if existing is not None:
+            self._select_app(existing.id)
+            return
+        try:
+            app = self.store.add_app(path)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "添加失败", str(exc))
+            return
+        upstream = detect_system_proxy()
+        if upstream:
+            app.use_upstream = True
+            app.upstream = upstream
+            self.store.save()
+        self._states[app.id] = "未启动"
+        self._append_log(app.id, f"已添加应用：{path}")
+        self._refresh_app_list()
+        self._select_app(app.id)
+
+    def _remove_app(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        if app.id in self._procs:
+            answer = QMessageBox.question(
+                self,
+                "移除应用",
+                f"「{app.name}」正在运行，移除会先结束它。继续吗？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+            self._stop_app()
+        self.store.remove_app(app.id)
+        self._states.pop(app.id, None)
+        self._activity.pop(app.id, None)
+        self._refresh_app_list()
+
+    def _browse_program(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择程序", str(Path(app.path).parent), "程序 (*.exe);;所有文件 (*.*)"
+        )
+        if not path:
+            return
+        duplicate = self.store.find_by_path(path)
+        if duplicate is not None and duplicate.id != app.id:
+            QMessageBox.warning(self, "重复", "这个程序已经在列表里了。")
+            return
+        app.path = path
+        app.name = Path(path).name
+        self.store.save()
+        self.path_edit.setText(path)
+        self._refresh_app_list()
+        self._select_app(app.id)
+
+    def _on_args_edited(self) -> None:
+        if self._loading:
+            return
+        app = self._current_app()
+        if app is None:
+            return
+        app.args = self.args_edit.text().strip()
+        self.store.save()
+
+    # ------------------------------------------------------------------ 规则
+    def _add_rule(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        dialog = RuleDialog(self, mitm_enabled=app.mitm)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        rule = dialog.result_rule()
+        if rule is None:
+            return
+        app.rules.append(rule)
+        self.store.save()
+        self._fill_panel(app)
+        self._refresh_item(app)
+
+    def _edit_rule(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        row = self.rule_table.currentRow()
+        if row < 0 or row >= len(app.rules):
+            QMessageBox.information(self, "编辑", "请先选中一条规则。")
+            return
+        dialog = RuleDialog(self, rule=app.rules[row], mitm_enabled=app.mitm)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        rule = dialog.result_rule()
+        if rule is None:
+            return
+        app.rules[row] = rule
+        self.store.save()
+        self._fill_panel(app)
+        self._refresh_item(app)
+
+    def _delete_rule(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        row = self.rule_table.currentRow()
+        if row < 0 or row >= len(app.rules):
+            QMessageBox.information(self, "删除", "请先选中一条规则。")
+            return
+        del app.rules[row]
+        self.store.save()
+        self._fill_panel(app)
+        self._refresh_item(app)
+
+    def _on_rule_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._loading or item.column() != 0:
+            return
+        app = self._current_app()
+        if app is None:
+            return
+        row = item.row()
+        if 0 <= row < len(app.rules):
+            app.rules[row].enabled = item.checkState() == Qt.Checked
+            self.store.save()
+
+    # ------------------------------------------------------------------ 选项
+    def _on_mitm_toggled(self, checked: bool) -> None:
+        if self._loading:
+            return
+        app = self._current_app()
+        if app is None:
+            return
+        app.mitm = bool(checked)
+        self.store.save()
+        if checked:
+            try:
+                installed = self._mitm.installed()
+            except Exception:
+                installed = False
+            if not installed:
+                answer = QMessageBox.question(
+                    self,
+                    "HTTPS 解密",
+                    "解密需要目标程序信任本机 CA。\n是否现在打开证书管理去安装？（不装的话，"
+                    "部分程序会因证书不受信任而报错，但隧道模式不受影响）",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.Yes,
+                )
+                if answer == QMessageBox.Yes:
+                    self._open_cert_dialog()
+
+    def _on_upstream_toggled(self, checked: bool) -> None:
+        if self._loading:
+            return
+        app = self._current_app()
+        if app is None:
+            return
+        app.use_upstream = bool(checked)
+        self.upstream_edit.setEnabled(checked)
+        if checked and not self.upstream_edit.text().strip():
+            detected = detect_system_proxy()
+            if detected:
+                self.upstream_edit.setText(detected)
+                app.upstream = detected
+        self.store.save()
+
+    def _on_upstream_edited(self) -> None:
+        if self._loading:
+            return
+        app = self._current_app()
+        if app is None:
+            return
+        app.upstream = self.upstream_edit.text().strip()
+        self.store.save()
+
+    def _open_cert_dialog(self) -> None:
+        CertDialog(self._mitm, self).exec_()
+
+    # ------------------------------------------------------------------ 启动/结束
+    def _start_app(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        if app.id in self._procs or app.id in self._servers:
+            return
+        if not os.path.isfile(app.path):
+            QMessageBox.warning(self, "找不到程序", f"文件不存在：\n{app.path}")
+            return
+        if not port_available(app.port):
+            try:
+                app.port = self.store.free_port(exclude_id=app.id)
+            except RuntimeError as exc:
+                QMessageBox.critical(self, "端口不可用", str(exc))
+                return
+            self.store.save()
+            self._refresh_item(app)
+
+        mitm = None
+        cert_path = None
+        if app.mitm:
+            self._mitm.enabled = True
+            cert_path = str(self._mitm.cert_path)
+            try:
+                installed = self._mitm.installed()
+            except Exception:
+                installed = False
+            if not installed:
+                QMessageBox.information(
+                    self,
+                    "HTTPS 解密未安装证书",
+                    "已开启 HTTPS 解密，但 URLMapper CA 还没安装到 Windows 证书库。\n"
+                    "部分程序会因证书不受信任而下载失败；可点「管理证书…」安装后再试。",
+                )
+            mitm = self._mitm
+
+        upstream = app.upstream.strip() if app.use_upstream else ""
+        if app.use_upstream and not upstream:
+            QMessageBox.warning(self, "上游代理", "勾选了「经系统代理转发」但地址为空，本次将直连。")
+            upstream = ""
+
+        server = ProxyServer(
+            app.port,
+            lambda app=app: list(app.rules),
+            self._make_event_handler(app.id),
+            mitm=mitm,
+            upstream=upstream,
+        )
+        try:
+            server.start()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "代理启动失败", str(exc))
+            return
+        self._servers[app.id] = server
+
+        env = proxy_environment(app.port, cert_path)
+        proc = AppProcess(app.path, app.args, env, parent=self)
+        proc.output.connect(lambda text, aid=app.id: self._append_log(aid, text))
+        proc.finished.connect(lambda code, message, aid=app.id: self._on_proc_finished(aid, code, message))
+        proc.started.connect(lambda aid=app.id: self._on_proc_started(aid))
+        self._procs[app.id] = proc
+        self._states[app.id] = "启动中"
+        self._append_log(app.id, f"代理已启动：127.0.0.1:{app.port}；启动 {app.path}")
+        self._refresh_item(app)
+        self._update_action_state(app)
+        proc.start()
+        QTimer.singleShot(5000, lambda aid=app.id: self._verify_started(aid))
+
+    def _verify_started(self, app_id: str) -> None:
+        app = self.store.find(app_id)
+        proc = self._procs.get(app_id)
+        if app is None or proc is None:
+            return
+        if self._states.get(app_id) == "启动中" and not proc.running():
+            message = "程序启动失败，请确认路径和权限。"
+            self._append_log(app_id, message)
+            QMessageBox.warning(self, "启动失败", message)
+            self._force_stop(app_id, "启动失败")
+
+    def _on_proc_started(self, app_id: str) -> None:
+        app = self.store.find(app_id)
+        self._states[app_id] = "运行中"
+        if app is not None:
+            self._refresh_item(app)
+            if self._current_id() == app_id:
+                self._update_action_state(app)
+        self._append_log(app_id, "程序已启动")
+
+    def _on_proc_finished(self, app_id: str, code: int, message: str) -> None:
+        app = self.store.find(app_id)
+        self._append_log(app_id, f"程序退出：{message}")
+        self._states[app_id] = "已退出"
+        self._force_stop(app_id, "已退出", keep_state=True)
+        if app is not None:
+            self._refresh_item(app)
+            if self._current_id() == app_id:
+                self._update_action_state(app)
+
+    def _stop_app(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        proc = self._procs.get(app.id)
+        if proc is not None:
+            self._append_log(app.id, "正在结束程序…")
+            proc.stop()
+            QTimer.singleShot(3000, lambda aid=app.id: self._force_stop(aid, "已结束"))
+        else:
+            self._force_stop(app.id, "未启动")
+
+    def _force_stop(self, app_id: str, state: str, keep_state: bool = False) -> None:
+        server = self._servers.pop(app_id, None)
+        if server is not None:
+            try:
+                server.stop()
+            except Exception:
+                pass
+        proc = self._procs.pop(app_id, None)
+        if proc is not None:
+            try:
+                proc.deleteLater()
+            except Exception:
+                pass
+        if not keep_state:
+            self._states[app_id] = state
+        app = self.store.find(app_id)
+        if app is not None:
+            self._refresh_item(app)
+            if self._current_id() == app_id:
+                self._update_action_state(app)
+
+    # ------------------------------------------------------------------ 事件
+    def _make_event_handler(self, app_id: str):
+        def handler(event: dict) -> None:
+            payload = dict(event)
+            payload["app"] = app_id
+            self._bridge.event.emit(payload)
+
+        return handler
+
+    def _on_proxy_event(self, event: dict) -> None:
+        kind = event.get("kind")
+        if kind == "log":
+            self._append_log(event.get("app"), f"[代理] {event.get('msg', '')}")
+            return
+        if kind != "traffic":
+            return
+        app_id = event.get("app")
+        if not app_id:
+            return
+        buffer = self._activity.setdefault(app_id, [])
+        eid = event.get("id")
+        replaced = False
+        for index, old in enumerate(buffer):
+            if old.get("id") == eid:
+                buffer[index] = event
+                replaced = True
+                break
+        if not replaced:
+            buffer.insert(0, event)
+            del buffer[ACTIVITY_LIMIT:]
+        if app_id != self._current_id():
+            return
+        if replaced:
+            row = self._find_activity_row(eid)
+            if row >= 0:
+                self._set_activity_row(row, event)
+        else:
+            self._insert_activity_row(event)
+
+    # ------------------------------------------------------------------ 活动表
+    def _activity_values(self, event: dict) -> list[str]:
+        status = event.get("status") or ""
+        byte_count = int(event.get("bytes") or 0)
+        if event.get("phase") == "end":
+            if event.get("error"):
+                note = event.get("note") or status or "失败"
+                status = f"失败：{note}"
+            elif byte_count:
+                status = f"{status} · {human_size(byte_count)}"
+        elif byte_count:
+            status = f"{status} · {human_size(byte_count)}"
+        return [
+            str(event.get("time") or ""),
+            str(event.get("addr") or ""),
+            str(event.get("action") or ""),
+            str(event.get("target") or "—"),
+            status,
+        ]
+
+    def _insert_activity_row(self, event: dict) -> None:
+        self.act_table.insertRow(0)
+        self._set_activity_row(0, event)
+        while self.act_table.rowCount() > ACTIVITY_LIMIT:
+            self.act_table.removeRow(self.act_table.rowCount() - 1)
+
+    def _set_activity_row(self, row: int, event: dict) -> None:
+        values = self._activity_values(event)
+        for column, value in enumerate(values):
+            item = self.act_table.item(row, column)
+            if item is None:
+                item = QTableWidgetItem()
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                self.act_table.setItem(row, column, item)
+            item.setText(value)
+            item.setData(Qt.UserRole, event.get("id"))
+            if column in (1, 3) and value:
+                item.setToolTip(value)
+        error = bool(event.get("error"))
+        for column in range(5):
+            item = self.act_table.item(row, column)
+            if item is None:
+                continue
+            if error:
+                item.setForeground(self._error_color())
+            elif event.get("action") == "改写" and column in (2, 3):
+                item.setForeground(self._accent_color())
+            else:
+                item.setForeground(self._text_color())
+        if error:
+            status_item = self.act_table.item(row, 4)
+            if status_item is not None:
+                status_item.setToolTip(str(event.get("note") or ""))
+
+    def _find_activity_row(self, eid: str) -> int:
+        for row in range(self.act_table.rowCount()):
+            item = self.act_table.item(row, 0)
+            if item is not None and item.data(Qt.UserRole) == eid:
+                return row
+        return -1
+
+    def _rebuild_activity(self, app_id: str) -> None:
+        self.act_table.setRowCount(0)
+        buffer = self._activity.get(app_id, [])
+        for event in reversed(buffer):
+            self._insert_activity_row(event)
+        if self.act_table.rowCount() == 0:
+            self.act_table.setRowCount(0)
+
+    def _clear_activity(self) -> None:
+        app_id = self._current_id()
+        if app_id:
+            self._activity[app_id] = []
+        self.act_table.setRowCount(0)
+
+    # ------------------------------------------------------------------ 日志
+    def _append_log(self, app_id: str | None, text: str) -> None:
+        prefix = time.strftime("%H:%M:%S")
+        for line in str(text).splitlines():
+            line = line.rstrip()
+            if not line:
+                continue
+            self._log_lines.append(f"{prefix}  {line}")
+        del self._log_lines[:-1000]
+        if self._log_dialog is not None:
+            self._log_dialog.set_lines(self._log_lines)
+
+    def _show_log(self) -> None:
+        if self._log_dialog is None:
+            self._log_dialog = LogDialog(self)
+        self._log_dialog.set_lines(self._log_lines)
+        self._log_dialog.show()
+        self._log_dialog.raise_()
+        self._log_dialog.activateWindow()
+
+    # ------------------------------------------------------------------ 窗口
+    def _restore_geometry(self) -> None:
+        try:
+            window = self.store.window
+            if all(key in window for key in ("x", "y", "width", "height")):
+                self.setGeometry(int(window["x"]), int(window["y"]), int(window["width"]), int(window["height"]))
+            if window.get("maximized"):
+                self.showMaximized()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ 托盘
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_check.setChecked(False)
+            self.tray_check.setEnabled(False)
+            self.tray_check.setToolTip("当前系统没有可用的通知区域")
+            return
+        icon_file = icon_path()
+        icon = QIcon(str(icon_file)) if icon_file else self.style().standardIcon(QStyle.SP_ComputerIcon)
+        tray = QSystemTrayIcon(icon, self)
+        tray.setToolTip("URLMapper · 应用下载地址与重定向")
+        menu = QMenu(self)
+        show_action = menu.addAction("显示主窗口")
+        show_action.triggered.connect(self._restore_from_tray)
+        quit_action = menu.addAction("退出 URLMapper")
+        quit_action.triggered.connect(self._quit_from_tray)
+        tray.setContextMenu(menu)
+        tray.activated.connect(self._on_tray_activated)
+        self._tray = tray
+
+    def _on_tray_toggled(self, checked: bool) -> None:
+        self.store.minimize_to_tray = bool(checked)
+        self.store.save()
+        if not checked and self._tray is not None:
+            self._tray.hide()
+        if checked and self._tray is not None:
+            self._tray.show()
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self._restore_from_tray()
+
+    def _hide_to_tray(self) -> None:
+        if self._tray is None or not self.store.minimize_to_tray:
+            return
+        self.hide()
+        self._tray.show()
+        if not self._tray_hint_shown:
+            self._tray.showMessage(
+                "URLMapper",
+                "已最小化到托盘，双击图标或右键「显示主窗口」可恢复。",
+                QSystemTrayIcon.Information,
+                2500,
+            )
+            self._tray_hint_shown = True
+
+    def _restore_from_tray(self) -> None:
+        if self._tray is not None:
+            self._tray.hide()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_from_tray(self) -> None:
+        self._restore_from_tray()
+        self.close()
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        if (
+            event.type() == QEvent.WindowStateChange
+            and self.isMinimized()
+            and self.store.minimize_to_tray
+            and self._tray is not None
+        ):
+            QTimer.singleShot(0, self._hide_to_tray)
+        super().changeEvent(event)
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        super().showEvent(event)
+        if self._pending_fit:
+            pending = list(self._pending_fit)
+            self._pending_fit.clear()
+            for table, defaults in pending:
+                self._distribute_widths(table, defaults)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        running = [app_id for app_id, proc in self._procs.items() if proc.running()]
+        if running:
+            answer = QMessageBox.question(
+                self,
+                "退出",
+                f"还有 {len(running)} 个应用在运行，关闭会结束它们。确定退出吗？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+        for proc in list(self._procs.values()):
+            try:
+                proc.stop()
+            except Exception:
+                pass
+        for server in list(self._servers.values()):
+            try:
+                server.stop()
+            except Exception:
+                pass
+        self._procs.clear()
+        self._servers.clear()
+        if self._tray is not None:
+            self._tray.hide()
+        try:
+            self.store.window = {
+                "x": self.x(),
+                "y": self.y(),
+                "width": self.width(),
+                "height": self.height(),
+                "maximized": self.isMaximized(),
+                "activity_widths": [self.act_table.columnWidth(i) for i in range(self.act_table.columnCount())],
+                "rule_widths": [self.rule_table.columnWidth(i) for i in range(self.rule_table.columnCount())],
+            }
+            self.store.save()
+        except Exception:
+            pass
+        event.accept()
