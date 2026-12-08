@@ -14,7 +14,17 @@ BACKGROUND = (13, 17, 23, 255)
 CARD_BORDER = (31, 42, 54, 255)
 WHITE = (230, 237, 243, 255)
 GREEN = (46, 230, 168, 255)
-BLUE = (47, 129, 247, 255)
+BLACK = (0, 0, 0, 255)
+STROKE = 46
+CAP = STROKE // 2
+
+P0, P1, P2, P3, P4 = (112, 392), (112, 128), (256, 384), (400, 128), (400, 392)
+
+
+def _stroke(draw: ImageDraw.ImageDraw, start, end, color) -> None:
+    draw.line([start, end], fill=color, width=STROKE)
+    for cx, cy in (start, end):
+        draw.ellipse((cx - CAP, cy - CAP, cx + CAP, cy + CAP), fill=color)
 
 
 def build() -> Image.Image:
@@ -29,13 +39,11 @@ def build() -> Image.Image:
         width=3,
     )
 
-    # the route "M" from the previous icon, recolored for the dark theme
-    points = [(112, 392), (112, 128), (256, 384), (400, 128), (400, 392)]
-    draw.line(points, fill=WHITE, width=46, joint="curve")
-    for cx, cy in (points[0], points[-1]):
-        draw.ellipse((cx - 34, cy - 34, cx + 34, cy + 34), fill=WHITE)
-    draw.ellipse((points[0][0] - 14, points[0][1] - 14, points[0][0] + 14, points[0][1] + 14), fill=GREEN)
-    draw.ellipse((points[-1][0] - 14, points[-1][1] - 14, points[-1][0] + 14, points[-1][1] + 14), fill=BLUE)
+    # "M" route: left vertical white, first diagonal black, second diagonal green, right vertical white
+    _stroke(draw, P0, P1, WHITE)
+    _stroke(draw, P1, P2, BLACK)
+    _stroke(draw, P2, P3, GREEN)
+    _stroke(draw, P3, P4, WHITE)
     return canvas
 
 
