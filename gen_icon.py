@@ -14,7 +14,6 @@ BACKGROUND = (13, 17, 23, 255)
 CARD_BORDER = (31, 42, 54, 255)
 WHITE = (230, 237, 243, 255)
 GREEN = (46, 230, 168, 255)
-BLACK = (0, 0, 0, 255)
 STROKE = 46
 CAP = STROKE // 2
 
@@ -39,9 +38,9 @@ def build() -> Image.Image:
         width=3,
     )
 
-    # "M" route: left vertical white, first diagonal black, second diagonal green, right vertical white
+    # "M" route: white verticals, both diagonals in the green accent
     _stroke(draw, P0, P1, WHITE)
-    _stroke(draw, P1, P2, BLACK)
+    _stroke(draw, P1, P2, GREEN)
     _stroke(draw, P2, P3, GREEN)
     _stroke(draw, P3, P4, WHITE)
     return canvas
