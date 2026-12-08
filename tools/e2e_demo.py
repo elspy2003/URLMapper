@@ -95,6 +95,7 @@ def main() -> int:
     upstream_port = server.server_address[1]
 
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     store = Store()
     entry = store.add_app(sys.executable)
     entry.name = "HF 下载器（演示）"

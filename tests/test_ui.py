@@ -89,15 +89,15 @@ class UiSmokeTests(unittest.TestCase):
     def test_theme_toggle_persists(self):
         dialog = MainDialog(self.store)
         try:
+            self.assertEqual(self.store.theme, "dark")
+            dialog._toggle_theme()
             self.assertEqual(self.store.theme, "light")
+            self.assertIn("深色", dialog.theme_btn.text())
             dialog._toggle_theme()
             self.assertEqual(self.store.theme, "dark")
-            self.assertIn("浅色", dialog.theme_btn.text())
-            dialog._toggle_theme()
-            self.assertEqual(self.store.theme, "light")
         finally:
             dialog.close()
-        self.assertEqual(Store(Path(self._tmp.name) / "config.json").theme, "light")
+        self.assertEqual(Store(Path(self._tmp.name) / "config.json").theme, "dark")
 
     def test_copy_activity_row(self):
         app = self.store.add_app(str(Path(__file__).resolve()))

@@ -122,7 +122,7 @@ class Store:
         self.apps = apps
         self.window = raw.get("window") if isinstance(raw.get("window"), dict) else {}
         theme = raw.get("theme")
-        self.theme = theme if theme in ("light", "dark") else "light"
+        self.theme = theme if theme in ("light", "dark") else "dark"
         self.minimize_to_tray = bool(raw.get("minimize_to_tray", False))
 
     def save(self) -> None:

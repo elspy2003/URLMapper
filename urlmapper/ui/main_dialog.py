@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
     QDialog,
     QFileDialog,
     QFileIconProvider,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -35,6 +36,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..config import AppEntry, Store, ca_dir, port_available
+from .. import __version__
 from ..launcher import AppProcess, proxy_environment
 from ..mitm import MitmManager
 from ..proxy_server import ProxyServer
@@ -48,70 +50,124 @@ ACTIVITY_LIMIT = 200
 FONT_MONO = "Consolas"
 
 LIGHT_QSS = """
-QPushButton { padding: 5px 12px; }
-QPushButton#primary {
-    background: #2d7ff9; color: white; border: none; border-radius: 4px;
-    padding: 8px 20px; font-weight: 600;
+QDialog { background: #f2f5f9; }
+QWidget { color: #0f172a; }
+QFrame#card { background: #ffffff; border: 1px solid #e4e9f0; border-radius: 14px; }
+QLabel#appTitle { font-size: 19px; font-weight: 700; color: #0b1220; }
+QLabel#appTagline { color: #7b8794; font-size: 12px; }
+QLabel#sectionTitle { color: #6b7785; font-size: 12px; font-weight: 600; }
+QLabel#muted { color: #7b8794; }
+QPushButton {
+    background: #f8fafc; border: 1px solid #dde4ec; border-radius: 8px;
+    padding: 6px 14px; color: #24303d;
 }
-QPushButton#primary:disabled { background: #b9cdf0; }
-QListWidget { border: 1px solid #d7dce3; border-radius: 6px; }
-QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #f0f2f5; }
-QListWidget::item:selected { background: #e8f0fe; color: #111; }
+QPushButton:hover { background: #eef3f9; border-color: #c8d3e0; }
+QPushButton:pressed { background: #e6edf6; }
+QPushButton:disabled { color: #a3adba; border-color: #e6ebf1; }
+QPushButton#primary {
+    background: #2563eb; border: 1px solid #2563eb; color: #ffffff;
+    border-radius: 8px; padding: 8px 20px; font-weight: 600;
+}
+QPushButton#primary:hover { background: #3b82f6; }
+QPushButton#primary:disabled { background: #b8cdf3; border-color: #b8cdf3; }
+QListWidget {
+    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 10px; outline: none;
+}
+QListWidget::item { padding: 8px; border-bottom: 1px solid #eef2f7; border-left: 3px solid transparent; }
+QListWidget::item:hover { background: #f2f7fd; }
+QListWidget::item:selected { background: #e8f2ff; border-left: 3px solid #2563eb; color: #0f172a; }
 QTableWidget {
-    border: 1px solid #d7dce3; border-radius: 4px;
-    gridline-color: #eef1f5; selection-background-color: #e8f0fe;
+    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 10px;
+    gridline-color: #eef2f7; selection-background-color: #e8f2ff;
 }
 QHeaderView::section {
-    background: #f5f7fa; border: none; border-right: 1px solid #dde3ea;
-    border-bottom: 1px solid #e1e5ea;
-    padding: 4px 6px; font-weight: 600;
+    background: #f6f8fb; color: #64748b; border: none;
+    border-right: 1px solid #e6ebf1; border-bottom: 1px solid #e6ebf1;
+    padding: 6px; font-weight: 600;
 }
-QLineEdit { padding: 4px 6px; border: 1px solid #cfd6de; border-radius: 4px; }
-QLineEdit:disabled { background: #f3f4f6; color: #888; }
-QCheckBox { spacing: 6px; }
-QMenu { background: #ffffff; border: 1px solid #d7dce3; }
-QMenu::item:selected { background: #e8f0fe; color: #111; }
+QLineEdit {
+    background: #ffffff; border: 1px solid #d8e0ea; border-radius: 8px;
+    padding: 6px 8px; color: #0f172a; selection-background-color: #2563eb;
+}
+QLineEdit:focus { border-color: #2563eb; }
+QLineEdit:disabled { background: #f4f6f9; color: #9aa5b1; border-color: #e6ebf1; }
+QCheckBox { spacing: 8px; color: #334155; }
+QMenu { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px; }
+QMenu::item { padding: 6px 18px; border-radius: 5px; }
+QMenu::item:selected { background: #eef4fd; }
+QToolTip { background: #ffffff; color: #0f172a; border: 1px solid #dbe3ec; padding: 6px; }
+QSplitter::handle { background: transparent; }
+QTableWidget QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QTableWidget QScrollBar::handle:vertical { background: #cfd8e3; border-radius: 4px; min-height: 30px; }
+QTableWidget QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QTableWidget QScrollBar::handle:horizontal { background: #cfd8e3; border-radius: 4px; min-width: 30px; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #cfd8e3; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #cfd8e3; border-radius: 4px; min-width: 30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 """
 
 DARK_QSS = """
-QWidget { color: #e6e7e9; }
-QDialog { background: #1e2023; }
+QDialog { background: #0d1117; }
+QWidget { color: #e6edf3; }
+QFrame#card { background: #141a21; border: 1px solid #222b35; border-radius: 14px; }
+QLabel#appTitle { font-size: 19px; font-weight: 700; color: #f0f6fc; }
+QLabel#appTagline { color: #7d8794; font-size: 12px; }
+QLabel#sectionTitle { color: #8d9aa8; font-size: 12px; font-weight: 600; }
+QLabel#muted { color: #7d8794; }
 QPushButton {
-    padding: 5px 12px; background: #2d3035; border: 1px solid #42464c;
-    border-radius: 4px; color: #e6e7e9;
+    background: #1b222b; border: 1px solid #2a3542; border-radius: 8px;
+    padding: 6px 14px; color: #dbe4ee;
 }
-QPushButton:hover { background: #363a40; }
-QPushButton:disabled { color: #7a7d82; }
+QPushButton:hover { background: #222c37; border-color: #3a4a5c; }
+QPushButton:pressed { background: #151b22; }
+QPushButton:disabled { color: #5c6672; border-color: #232b34; }
 QPushButton#primary {
-    background: #2d7ff9; color: white; border: none; border-radius: 4px;
-    padding: 8px 20px; font-weight: 600;
+    background: #2f81f7; border: 1px solid #2f81f7; color: #ffffff;
+    border-radius: 8px; padding: 8px 20px; font-weight: 600;
 }
-QPushButton#primary:disabled { background: #3c5478; color: #b9c1cc; }
-QListWidget, QTableWidget, QPlainTextEdit { background: #26282c; border: 1px solid #3a3d42; }
-QListWidget { border-radius: 6px; }
-QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #2d3034; }
-QListWidget::item:selected { background: #2f4f7d; color: #ffffff; }
-QTableWidget { gridline-color: #303338; selection-background-color: #2f4f7d; }
+QPushButton#primary:hover { background: #4b95ff; }
+QPushButton#primary:disabled { background: #1c3a5e; border-color: #1c3a5e; color: #7f93a8; }
+QListWidget {
+    background: #0f141a; border: 1px solid #1e2732; border-radius: 10px; outline: none;
+}
+QListWidget::item { padding: 8px; border-bottom: 1px solid #161d26; border-left: 3px solid transparent; }
+QListWidget::item:hover { background: #131b24; }
+QListWidget::item:selected {
+    background: #12232c; border-left: 3px solid #2ee6a8; color: #eafff7;
+}
+QTableWidget {
+    background: #0f141a; border: 1px solid #1e2732; border-radius: 10px;
+    gridline-color: #171f29; selection-background-color: #16242e;
+}
 QHeaderView::section {
-    background: #2b2e33; color: #d8dade; border: none; border-right: 1px solid #3f434a;
-    border-bottom: 1px solid #3a3d42;
-    padding: 4px 6px; font-weight: 600;
+    background: #121920; color: #8d9aa8; border: none;
+    border-right: 1px solid #1e2732; border-bottom: 1px solid #1e2732;
+    padding: 6px; font-weight: 600;
 }
 QLineEdit {
-    padding: 4px 6px; border: 1px solid #43474d; border-radius: 4px;
-    background: #26282c; color: #e6e7e9;
+    background: #0e141a; border: 1px solid #26313d; border-radius: 8px;
+    padding: 6px 8px; color: #e6edf3; selection-background-color: #2f81f7;
 }
-QLineEdit:disabled { background: #232528; color: #7a7d82; }
-QCheckBox { spacing: 6px; }
-QMenu { background: #26282c; border: 1px solid #3a3d42; color: #e6e7e9; }
-QMenu::item:selected { background: #2f4f7d; }
-QToolTip { background: #2b2e33; color: #e6e7e9; border: 1px solid #45494f; }
-QSplitter::handle { background: #2a2c30; }
-QScrollBar:vertical { background: #1e2023; width: 12px; margin: 0; }
-QScrollBar::handle:vertical { background: #3f434a; border-radius: 5px; min-height: 24px; }
+QLineEdit:focus { border-color: #2f81f7; }
+QLineEdit:disabled { background: #0b1015; color: #5c6672; border-color: #1c242d; }
+QCheckBox { spacing: 8px; color: #c9d4df; }
+QMenu { background: #141a21; border: 1px solid #26313d; border-radius: 8px; padding: 4px; }
+QMenu::item { padding: 6px 18px; border-radius: 5px; color: #dbe4ee; }
+QMenu::item:selected { background: #1d2833; }
+QToolTip { background: #141a21; color: #dbe4ee; border: 1px solid #2a3542; padding: 6px; }
+QSplitter::handle { background: transparent; }
+QTableWidget QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QTableWidget QScrollBar::handle:vertical { background: #2a3542; border-radius: 4px; min-height: 30px; }
+QTableWidget QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QTableWidget QScrollBar::handle:horizontal { background: #2a3542; border-radius: 4px; min-width: 30px; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #2a3542; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal { background: #1e2023; height: 12px; }
-QScrollBar::handle:horizontal { background: #3f434a; border-radius: 5px; min-width: 24px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #2a3542; border-radius: 4px; min-width: 30px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 """
 
@@ -283,8 +339,8 @@ class MainDialog(QDialog):
         self._pending_fit: list[tuple[QTableWidget, list[int]]] = []
 
         self.setWindowTitle("URLMapper · 应用下载地址与重定向")
-        self.setMinimumSize(780, 540)
-        self.resize(940, 700)
+        self.setMinimumSize(820, 580)
+        self.resize(1010, 730)
         self.setWindowFlags(
             self.windowFlags()
             | Qt.WindowMinimizeButtonHint
@@ -305,22 +361,22 @@ class MainDialog(QDialog):
     # ------------------------------------------------------------------ 主题
     def _dark_palette(self) -> QPalette:
         palette = QPalette()
-        palette.setColor(QPalette.Window, QColor("#1e2023"))
-        palette.setColor(QPalette.WindowText, QColor("#e6e7e9"))
-        palette.setColor(QPalette.Base, QColor("#26282c"))
-        palette.setColor(QPalette.AlternateBase, QColor("#2a2d31"))
-        palette.setColor(QPalette.ToolTipBase, QColor("#2b2e33"))
-        palette.setColor(QPalette.ToolTipText, QColor("#e6e7e9"))
-        palette.setColor(QPalette.Text, QColor("#e6e7e9"))
-        palette.setColor(QPalette.Button, QColor("#2d3035"))
-        palette.setColor(QPalette.ButtonText, QColor("#e6e7e9"))
-        palette.setColor(QPalette.BrightText, QColor("#ff6b6b"))
-        palette.setColor(QPalette.Link, QColor("#6ea8ff"))
-        palette.setColor(QPalette.Highlight, QColor("#2f4f7d"))
+        palette.setColor(QPalette.Window, QColor("#0d1117"))
+        palette.setColor(QPalette.WindowText, QColor("#e6edf3"))
+        palette.setColor(QPalette.Base, QColor("#0f141a"))
+        palette.setColor(QPalette.AlternateBase, QColor("#121920"))
+        palette.setColor(QPalette.ToolTipBase, QColor("#141a21"))
+        palette.setColor(QPalette.ToolTipText, QColor("#e6edf3"))
+        palette.setColor(QPalette.Text, QColor("#e6edf3"))
+        palette.setColor(QPalette.Button, QColor("#1b222b"))
+        palette.setColor(QPalette.ButtonText, QColor("#dbe4ee"))
+        palette.setColor(QPalette.BrightText, QColor("#ff7b72"))
+        palette.setColor(QPalette.Link, QColor("#4c8dff"))
+        palette.setColor(QPalette.Highlight, QColor("#1f6feb"))
         palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
         for role in (QPalette.Text, QPalette.ButtonText, QPalette.WindowText):
-            palette.setColor(QPalette.Disabled, role, QColor("#7a7d82"))
-        palette.setColor(QPalette.PlaceholderText, QColor("#8a8f96"))
+            palette.setColor(QPalette.Disabled, role, QColor("#5c6672"))
+        palette.setColor(QPalette.PlaceholderText, QColor("#6e7681"))
         return palette
 
     def _apply_theme(self) -> None:
@@ -331,7 +387,7 @@ class MainDialog(QDialog):
         if hasattr(self, "theme_btn"):
             self.theme_btn.setText("切换浅色主题" if dark else "切换深色主题")
         if hasattr(self, "activity_hint"):
-            self.activity_hint.setStyleSheet(f"color:{self._muted_color()}; font-size:12px;")
+            self.activity_hint.setStyleSheet("font-size:12px;")
         if hasattr(self, "act_table"):
             self._rebuild_activity(self._current_id())
             app = self._current_app()
@@ -360,29 +416,32 @@ class MainDialog(QDialog):
     # ------------------------------------------------------------------ 构建界面
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 10)
-        root.setSpacing(8)
+        root.setContentsMargins(16, 14, 16, 10)
+        root.setSpacing(10)
+
+        root.addWidget(self._build_header())
 
         vertical = QSplitter(Qt.Vertical)
         top = QSplitter(Qt.Horizontal)
-        top.addWidget(self._build_left())
-        top.addWidget(self._build_panel())
+        top.addWidget(self._card(self._build_left()))
+        top.addWidget(self._card(self._build_panel()))
         top.setStretchFactor(0, 0)
         top.setStretchFactor(1, 1)
-        top.setSizes([260, 660])
+        top.setSizes([264, 680])
         vertical.addWidget(top)
-        vertical.addWidget(self._build_activity())
+        vertical.addWidget(self._card(self._build_activity(), (12, 10, 12, 10)))
         vertical.setStretchFactor(0, 3)
         vertical.setStretchFactor(1, 2)
-        vertical.setSizes([430, 220])
+        vertical.setSizes([440, 230])
         root.addWidget(vertical, 1)
 
         bottom = QHBoxLayout()
+        bottom.setContentsMargins(6, 0, 6, 0)
         bottom.setSpacing(10)
         self.tray_check = QCheckBox("最小化到托盘")
         self.tray_check.setChecked(self.store.minimize_to_tray)
         self.tray_check.toggled.connect(self._on_tray_toggled)
-        self.theme_btn = QPushButton("切换深色主题")
+        self.theme_btn = QPushButton("切换浅色主题")
         self.theme_btn.clicked.connect(self._toggle_theme)
         bottom.addWidget(self.tray_check)
         bottom.addWidget(self.theme_btn)
@@ -391,6 +450,41 @@ class MainDialog(QDialog):
 
         self._set_panel_enabled(False)
 
+    def _build_header(self) -> QWidget:
+        header = QWidget()
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(6, 0, 6, 2)
+        layout.setSpacing(10)
+
+        icon_label = QLabel()
+        icon_file = icon_path()
+        if icon_file is not None:
+            icon_label.setPixmap(QIcon(str(icon_file)).pixmap(34, 34))
+        layout.addWidget(icon_label)
+
+        name = QLabel("URLMapper")
+        name.setObjectName("appTitle")
+        tagline = QLabel("按应用查看下载地址并重定向")
+        tagline.setObjectName("appTagline")
+        version = QLabel(f"v{__version__}")
+        version.setObjectName("muted")
+
+        layout.addWidget(name)
+        layout.addSpacing(2)
+        layout.addWidget(tagline)
+        layout.addStretch(1)
+        layout.addWidget(version)
+        return header
+
+    def _card(self, content: QWidget, margins: tuple[int, int, int, int] = (12, 12, 12, 12)) -> QFrame:
+        card = QFrame()
+        card.setObjectName("card")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(*margins)
+        layout.setSpacing(8)
+        layout.addWidget(content)
+        return card
+
     def _build_left(self) -> QWidget:
         box = QWidget()
         layout = QVBoxLayout(box)
@@ -398,7 +492,7 @@ class MainDialog(QDialog):
         layout.setSpacing(8)
 
         title = QLabel("应用")
-        title.setStyleSheet("font-weight:600;")
+        title.setObjectName("sectionTitle")
         layout.addWidget(title)
 
         self.app_list = QListWidget()
@@ -447,7 +541,7 @@ class MainDialog(QDialog):
         layout.addLayout(args_row)
 
         rules_label = QLabel("重定向地址")
-        rules_label.setStyleSheet("font-weight:600; margin-top:4px;")
+        rules_label.setObjectName("sectionTitle")
         layout.addWidget(rules_label)
 
         self.rule_table = QTableWidget(0, 3)
@@ -496,7 +590,7 @@ class MainDialog(QDialog):
         upstream_row.addWidget(self.upstream_check)
         upstream_row.addWidget(self.upstream_edit)
         upper_hint = QLabel("（目标程序原本要靠代理才能联网时勾选）")
-        upper_hint.setStyleSheet("color:#888;")
+        upper_hint.setObjectName("muted")
         upstream_row.addWidget(upper_hint)
         upstream_row.addStretch(1)
         layout.addLayout(upstream_row)
@@ -525,9 +619,10 @@ class MainDialog(QDialog):
 
         head = QHBoxLayout()
         title = QLabel("活动（实时显示下载目标地址）")
-        title.setStyleSheet("font-weight:600;")
+        title.setObjectName("sectionTitle")
         hint = QLabel("拖动表头分隔线可单独调整列宽，双击分隔线按内容自适应；右键表头可恢复默认")
-        hint.setStyleSheet(f"color:{self._muted_color()}; font-size:12px;")
+        hint.setObjectName("muted")
+        hint.setStyleSheet("font-size:12px;")
         self.activity_hint = hint
         self.clear_activity_btn = QPushButton("清空")
         self.clear_activity_btn.clicked.connect(self._clear_activity)
@@ -684,7 +779,7 @@ class MainDialog(QDialog):
                 self.upstream_edit.setEnabled(False)
                 self.act_table.setRowCount(0)
                 self.status_label.setText("未选择应用")
-                self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+                self.status_label.setStyleSheet(self._status_style(False))
                 return
 
             self._set_panel_enabled(True)
@@ -729,7 +824,7 @@ class MainDialog(QDialog):
             widget.setEnabled(enabled)
         if not enabled:
             self.status_label.setText("先在左侧添加要重定向的应用")
-            self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+            self.status_label.setStyleSheet(self._status_style(False))
 
     def _update_action_state(self, app: AppEntry) -> None:
         running = app.id in self._procs
@@ -738,17 +833,29 @@ class MainDialog(QDialog):
         state = self._states.get(app.id) or ("运行中" if running else "未启动")
         if running:
             self.status_label.setText(f"{state} · 代理端口 {app.port}")
-            self.status_label.setStyleSheet(f"color:{self._ok_color()};")
         else:
             self.status_label.setText(state)
-            self.status_label.setStyleSheet(f"color:{self._muted_color()};")
+        self.status_label.setStyleSheet(self._status_style(running))
+
+    def _status_style(self, running: bool) -> str:
+        if running:
+            if self._is_dark():
+                return (
+                    "color:#2ee6a8; background:#0f2b24; border:1px solid #1d5a49;"
+                    " border-radius:11px; padding:3px 12px; font-weight:600;"
+                )
+            return (
+                "color:#047857; background:#d1fae5; border:1px solid #a7f3d0;"
+                " border-radius:11px; padding:3px 12px; font-weight:600;"
+            )
+        return f"color:{self._muted_color()}; padding:3px 12px;"
 
     # ------------------------------------------------------------------ 主题色
     def _is_dark(self) -> bool:
         return self.store.theme == "dark"
 
     def _muted_color(self) -> str:
-        return "#9aa0a6" if self._is_dark() else "#666666"
+        return "#7d8794" if self._is_dark() else "#7b8794"
 
     def _ok_color(self) -> str:
         return "#3fb950" if self._is_dark() else "#1e8449"
@@ -757,10 +864,10 @@ class MainDialog(QDialog):
         return QColor("#f2777a" if self._is_dark() else "#c0392b")
 
     def _text_color(self) -> QColor:
-        return QColor("#e6e7e9" if self._is_dark() else "#222222")
+        return QColor("#e6edf3" if self._is_dark() else "#0f172a")
 
     def _accent_color(self) -> QColor:
-        return QColor("#6ea8ff" if self._is_dark() else "#1f5fd6")
+        return QColor("#58a6ff" if self._is_dark() else "#2563eb")
 
     # ------------------------------------------------------------------ 添加/移除应用
     def _add_app(self) -> None:
