@@ -8,6 +8,14 @@ destination by rule, e.g. `https://huggingface.co` → `https://hf-mirror.com`.
 
 中文简介：给指定应用单独起一个本地代理，实时看到它下载时访问的地址，并按规则改到镜像/别名主机；
 默认「隧道模式」零配置，需要看完整 URL 或跨域名改写时再开启 HTTPS 解密。
+中文免责声明：[docs/DISCLAIMER.zh-CN.md](docs/DISCLAIMER.zh-CN.md)。
+
+## Intended use
+
+URLMapper is meant for local debugging, mirroring downloads on your own machines, and network
+experiments (for example pointing a downloader at a mirror). It is **not** a tool for bypassing
+access controls, paywalls, DRM or authentication, and it must not be used to intercept traffic
+without the consent of the people involved.
 
 ## Features
 
@@ -68,6 +76,35 @@ re-writes the request target (and optionally the Host header) before forwarding 
   the original hostname.
 - Decryption may not work with clients using pinned certificates or built-in root stores.
 - No UDP/QUIC, no hosts-file or driver-level interception.
+
+## Security and privacy
+
+- The proxy binds to `127.0.0.1` only; configuration, logs and certificates stay on the machine.
+  There is no telemetry and nothing is uploaded.
+- The local CA private key is stored in `%APPDATA%\URLMapper\ca`; keep `ca-key.pem` private and
+  never share it.
+- Decryption installs a root CA into the **current user** certificate store. Install it only when
+  you need HTTPS decryption, and uninstall it from the app's certificate dialog when you are done.
+- Only launch programs through URLMapper that you trust.
+
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind, express or implied, including
+but not limited to the warranties of merchantability, fitness for a particular purpose and
+non-infringement. In no event shall the authors or copyright holders be liable for any claim,
+damages or other liability, whether in an action of contract, tort or otherwise, arising from,
+out of or in connection with the software or the use or other dealings in the software.
+
+- Use URLMapper only on devices and applications that you own or are authorised to test, and
+  comply with all applicable laws, regulations, corporate policies and third-party terms of
+  service.
+- HTTPS interception may be restricted in some jurisdictions or by some software agreements.
+  You are responsible for determining whether your use is permitted.
+- Installing a local CA reduces the security of any client that trusts it. The authors are not
+  responsible for misuse, key leakage, data loss or service interruptions.
+- This project is not affiliated with, endorsed by or sponsored by Hugging Face, Inc.,
+  ModelScope, Strata, or any other third-party project mentioned in the documentation. All
+  trademarks belong to their respective owners and are used for identification only.
 
 ## License
 
