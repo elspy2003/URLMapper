@@ -38,9 +38,9 @@ def build() -> Image.Image:
         width=3,
     )
 
-    # "M" route: white verticals, both diagonals in the green accent
+    # "M" route: left vertical and left diagonal white, right diagonal green, right vertical white
     _stroke(draw, P0, P1, WHITE)
-    _stroke(draw, P1, P2, GREEN)
+    _stroke(draw, P1, P2, WHITE)
     _stroke(draw, P2, P3, GREEN)
     _stroke(draw, P3, P4, WHITE)
     return canvas
