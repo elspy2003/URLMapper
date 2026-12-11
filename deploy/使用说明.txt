@@ -1,0 +1,57 @@
+URLMapper（Windows 10/11 x64）
+================================
+
+一个按应用查看下载地址并重定向到镜像的小工具。无需安装 Python，
+不需要管理员权限。程序没有代码签名，首次运行 SmartScreen 可能提示，
+点「更多信息 → 仍要运行」即可。
+
+一、最简单：便携使用
+--------------------
+1. 把 URLMapper.exe 放到任意文件夹（例如 D:\Tools\URLMapper）。
+2. 双击运行。
+3. 添加应用 → 选择要监视/重定向的程序。
+4. ＋ 添加 → 原地址填 https://huggingface.co，改为填 https://hf-mirror.com，
+   并勾选「向目标发送目标主机名」。
+5. 勾选「解密 HTTPS」→ 管理证书… → 安装到 Windows 证书库（每台机器只需一次）。
+6. 先关闭目标程序，再点「启动应用」，然后正常使用目标程序。
+
+二、一键安装（免管理员）
+------------------------
+在本文件夹打开 PowerShell，执行：
+
+  powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+如果想顺便预置一个应用的镜像规则：
+
+  powershell -ExecutionPolicy Bypass -File .\install.ps1 -AppPath "D:\路径\你的程序.exe" -DesktopShortcut
+
+安装位置：%LOCALAPPDATA%\Programs\URLMapper
+开始菜单会出现 URLMapper 快捷方式（可选添加桌面快捷方式）。
+
+三、卸载
+--------
+  powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+
+加 -RemoveData 会同时删除设置与证书文件：
+  powershell -ExecutionPolicy Bypass -File .\uninstall.ps1 -RemoveData
+
+注意：证书需要单独在「管理证书…」里卸载（或用 certmgr.msc 删除
+「URLMapper Local CA」）。
+
+四、常见问题
+------------
+- 看不到任何请求：目标程序必须由 URLMapper 启动；已在运行的要先关闭。
+- 下载得到 0 字节：跨域名改写必须勾「解密 HTTPS」，并且规则里勾
+  「向目标发送目标主机名」；镜像不认原 Host 时会返回 200 空包。
+- 目标程序本身需要代理才能联网：勾「经系统代理转发」并填写本地代理地址
+  （例如 127.0.0.1:7897）。
+- 证书报错：确认已安装 URLMapper 本地 CA；不装 CA 时请使用隧道模式
+  （不勾解密），或改用程序自带的镜像源。
+- 只支持读取 HTTP(S)_PROXY 环境变量的程序；不处理 UDP/QUIC。
+
+五、安全与免责
+--------------
+- 代理只监听 127.0.0.1，不上传数据；配置与证书在 %APPDATA%\URLMapper。
+- 解密用的本地 CA 私钥只在本机，不要外传；不用时请卸载证书。
+- 仅在你拥有或获授权的设备与应用上使用，遵守当地法律、公司政策和第三方条款。
+- 软件按「现状」提供，不附带担保；详见仓库 README 与 LICENSE。

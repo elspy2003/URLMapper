@@ -40,6 +40,39 @@ without the consent of the people involved.
 
 ![activity](screenshots/activity.png)
 
+## Install
+
+### Portable (no installation)
+
+1. Download `URLMapper-portable.zip` from Releases and extract it anywhere — or just grab
+   `URLMapper.exe`.
+2. Run `URLMapper.exe`. Settings are stored in `%APPDATA%\URLMapper`.
+
+### One-command install (current user, no administrator)
+
+From the extracted folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+This copies the program to `%LOCALAPPDATA%\Programs\URLMapper` and creates a Start Menu shortcut.
+You can pre-configure a mirror rule for one application at the same time:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -AppPath "D:\Path\YourApp.exe" -DesktopShortcut
+```
+
+Uninstall (settings and certificates are kept unless you pass `-RemoveData`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+```
+
+### Manual
+
+Download `URLMapper.exe` from Releases, double-click it, and follow Quick start below.
+
 ## Quick start
 
 1. Download `URLMapper.exe` from Releases, double-click it.
