@@ -108,6 +108,29 @@ class StoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 import_apps_config(data)
 
+    def test_load_repairs_duplicate_ids_and_ports(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "apps": [
+                        {"id": "dup", "name": "strata-desktop.exe", "path": r"D:\Strata\strata-desktop.exe", "port": 8899},
+                        {"id": "dup", "name": "msedge.exe", "path": r"C:\Edge\msedge.exe", "port": 8899},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        store = Store(self.path)
+        self.assertEqual(len(store.apps), 2)
+        self.assertNotEqual(store.apps[0].id, store.apps[1].id)
+        self.assertNotEqual(store.apps[0].port, store.apps[1].port)
+        self.assertEqual(store.apps[1].path, r"C:\Edge\msedge.exe")
+        self.assertIs(store.find(store.apps[1].id), store.apps[1])
+        # 修复结果已写回配置文件
+        reloaded = Store(self.path)
+        self.assertNotEqual(reloaded.apps[0].id, reloaded.apps[1].id)
+
     def test_remove(self):
         store = Store(self.path)
         app = store.add_app(r"C:\a.exe")

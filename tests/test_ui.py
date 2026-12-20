@@ -238,6 +238,29 @@ class UiSmokeTests(unittest.TestCase):
         finally:
             dialog.close()
 
+    def test_duplicate_ids_in_config_do_not_break_selection(self):
+        (Path(self._tmp.name) / "config.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "apps": [
+                        {"id": "dup", "name": "strata-desktop.exe", "path": r"D:\Strata\strata-desktop.exe", "port": 8899},
+                        {"id": "dup", "name": "msedge.exe", "path": r"C:\Edge\msedge.exe", "port": 8900},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        store = Store(Path(self._tmp.name) / "config.json")
+        dialog = MainDialog(store)
+        try:
+            dialog.app_list.setCurrentRow(1)
+            self.app.processEvents()
+            self.assertEqual(dialog.path_edit.text(), r"C:\Edge\msedge.exe")
+            self.assertEqual(dialog._current_app().name, "msedge.exe")
+        finally:
+            dialog.close()
+
     def test_export_import_all_apps_handlers(self):
         from unittest.mock import patch
 

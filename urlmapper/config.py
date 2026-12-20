@@ -194,14 +194,36 @@ class Store:
         if not isinstance(raw, dict):
             raw = {}
         apps = []
+        seen_ids: set[str] = set()
+        seen_ports: set[int] = set()
+        changed = False
         for item in raw.get("apps", []):
-            if isinstance(item, dict):
-                apps.append(AppEntry.from_dict(item))
+            if not isinstance(item, dict):
+                continue
+            app = AppEntry.from_dict(item)
+            if not app.id or app.id in seen_ids:
+                # 手工编辑/旧配置里可能有重复 id，会导致选中第二个应用时取到第一个
+                new_id = uuid.uuid4().hex
+                while new_id in seen_ids:
+                    new_id = uuid.uuid4().hex
+                app.id = new_id
+                changed = True
+            seen_ids.add(app.id)
+            if not (1 <= (app.port or 0) <= 65535) or app.port in seen_ports:
+                port = BASE_PORT
+                while port in seen_ports or any(other.port == port for other in apps) or not port_available(port):
+                    port += 1
+                app.port = port
+                changed = True
+            seen_ports.add(app.port)
+            apps.append(app)
         self.apps = apps
         self.window = raw.get("window") if isinstance(raw.get("window"), dict) else {}
         theme = raw.get("theme")
         self.theme = theme if theme in ("light", "dark") else "dark"
         self.minimize_to_tray = bool(raw.get("minimize_to_tray", False))
+        if changed:
+            self.save()
 
     def save(self) -> None:
         payload = {
