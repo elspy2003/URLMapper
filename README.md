@@ -1,14 +1,36 @@
 # URLMapper
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4.svg)](#install)
+[![Release](https://img.shields.io/github/v/release/elspy2003/URLMapper)](https://github.com/elspy2003/URLMapper/releases)
+
+**按应用查看下载地址并重定向到镜像的 Windows 小工具 —— 不用改系统代理，也不用装 Python。**
 **See and redirect the exact download URLs an app uses — per app, no system proxy changes.**
 
-URLMapper is a small Windows desktop tool. It launches a chosen program with its own local
-HTTP/HTTPS proxy, shows every request that program makes (host, path, size), and rewrites the
-destination by rule, e.g. `https://huggingface.co` → `https://hf-mirror.com`.
+URLMapper is a Windows desktop tool that launches a chosen program with its own local HTTP/HTTPS
+proxy, shows every download URL that program requests (host, path, size, status), and rewrites the
+destination by rule. Typical use: when `huggingface.co` or `github.com` is unavailable or slow on
+your network, you find a working mirror yourself and tell URLMapper to redirect that app to it —
+for example `https://huggingface.co` → `https://hf-mirror.com`, or
+`https://github.com` → `https://gh-proxy.org/https://github.com`.
 
-中文简介：给指定应用单独起一个本地代理，实时看到它下载时访问的地址，并按规则改到镜像/别名主机；
-默认「隧道模式」零配置，需要看完整 URL 或跨域名改写时再开启 HTTPS 解密。
-中文免责声明：[docs/DISCLAIMER.zh-CN.md](docs/DISCLAIMER.zh-CN.md)。
+> 中文一句话：**URLMapper 可以按应用显示它实际访问的下载地址，并把这些地址按你的规则改到镜像。**
+> 当 `github.com`、`huggingface.co` 打不开或很慢时，**自己找一个可用镜像写进「改为」**，
+> 再点「启动应用」即可（工具本身不提供镜像，详见下文「原链接不可用时」）。
+
+中文使用说明（便携包内也带一份）：[deploy/使用说明.txt](deploy/使用说明.txt) ·
+中文免责声明：[docs/DISCLAIMER.zh-CN.md](docs/DISCLAIMER.zh-CN.md)
+
+**适合 / Use cases**
+
+- 想知道某个应用下载模型或更新时到底访问了哪些 URL；
+- Hugging Face / GitHub 等原链接**不可用或很慢**，想手动改到自己找到的可用镜像；
+- 下载出现 0 字节、403、301 或反复重试，需要看清真实请求和目标地址；
+- 只想影响指定的一个应用，不想动系统代理。
+
+**关键词 / Keywords**: URLMapper, Windows, HTTP/HTTPS proxy, download URL viewer, URL redirector,
+per-app proxy, mirror, Hugging Face mirror, hf-mirror, GitHub mirror, gh-proxy, Strata, download
+troubleshooting, 下载地址查看, 下载重定向, 镜像, 按应用代理, HTTPS 解密.
 
 ## Intended use
 
