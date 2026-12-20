@@ -67,20 +67,20 @@ QPushButton:hover { background: #eef3f9; border-color: #c8d3e0; }
 QPushButton:pressed { background: #e6edf6; }
 QPushButton:disabled { color: #a3adba; border-color: #e6ebf1; background: #f7f9fb; }
 QPushButton#primary {
-    background: #10b981; border: 1px solid #10b981; color: #ffffff;
+    background: #1f4e79; border: 1px solid #1f4e79; color: #ffffff;
     border-radius: 18px; padding: 8px 22px; min-height: 18px; font-weight: 700;
 }
-QPushButton#primary:hover { background: #0ea472; }
-QPushButton#primary:disabled { background: #b7e4d5; border-color: #b7e4d5; color: #f3fbf8; }
+QPushButton#primary:hover { background: #2a5f91; }
+QPushButton#primary:disabled { background: #b9c9da; border-color: #b9c9da; color: #f4f7fb; }
 QPushButton#ruleToggle {
     border-radius: 11px; padding: 2px 8px; min-height: 16px; max-height: 16px;
     font-weight: 600; font-size: 12px;
     min-width: 58px;
 }
 QPushButton#ruleToggle:checked {
-    background: #10b981; border: 1px solid #10b981; color: #ffffff;
+    background: #2e9d5b; border: 1px solid #2e9d5b; color: #ffffff;
 }
-QPushButton#ruleToggle:checked:hover { background: #0ea472; }
+QPushButton#ruleToggle:checked:hover { background: #268a4e; }
 QPushButton#ruleToggle:unchecked {
     background: #f1f4f8; border: 1px solid #d8e0ea; color: #8a94a3;
 }
@@ -141,20 +141,20 @@ QPushButton:hover { background: #1f2a36; border-color: #33465a; }
 QPushButton:pressed { background: #141b23; }
 QPushButton:disabled { color: #55606d; border-color: #1f2833; background: #121820; }
 QPushButton#primary {
-    background: #2ee6a8; border: 1px solid #2ee6a8; color: #04231b;
+    background: #1f4e79; border: 1px solid #2f6396; color: #eaf3fb;
     border-radius: 18px; padding: 8px 22px; min-height: 18px; font-weight: 700;
 }
-QPushButton#primary:hover { background: #57f0bc; }
-QPushButton#primary:disabled { background: #1d3a33; border-color: #1d3a33; color: #6f8f86; }
+QPushButton#primary:hover { background: #275d8e; border-color: #3a74aa; }
+QPushButton#primary:disabled { background: #17344f; border-color: #17344f; color: #6c8ca8; }
 QPushButton#ruleToggle {
     border-radius: 11px; padding: 2px 8px; min-height: 16px; max-height: 16px;
     font-weight: 600; font-size: 12px;
     min-width: 58px;
 }
 QPushButton#ruleToggle:checked {
-    background: #2ee6a8; border: 1px solid #7ff5cf; color: #04231b;
+    background: #2f9e5b; border: 1px solid #46b575; color: #ffffff;
 }
-QPushButton#ruleToggle:checked:hover { background: #54f0bd; }
+QPushButton#ruleToggle:checked:hover { background: #37a866; }
 QPushButton#ruleToggle:unchecked {
     background: #151b22; border: 1px solid #2a3542; color: #7d8794;
 }
@@ -583,6 +583,9 @@ class MainDialog(QDialog):
         self.rule_table.setShowGrid(False)
         self.rule_table.setToolTip("表头分隔线可拖动调整列宽，双击分隔线按内容自适应")
         self._setup_table_header(self.rule_table, self.RULE_DEFAULT_WIDTHS, "rule_widths")
+        # 「启用」列固定宽度，保证按钮文字始终完整显示
+        self.rule_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
+        self.rule_table.setColumnWidth(0, 96)
         self.rule_table.cellDoubleClicked.connect(lambda _row, _col: self._edit_rule())
         layout.addWidget(self.rule_table, 1)
 
@@ -1041,6 +1044,7 @@ class MainDialog(QDialog):
         button.setObjectName("ruleToggle")
         button.setCheckable(True)
         button.setChecked(rule.enabled)
+        button.setFixedWidth(78)
         button.setCursor(Qt.PointingHandCursor)
         button.setToolTip("点击切换启用 / 停用")
         button.toggled.connect(

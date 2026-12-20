@@ -137,13 +137,18 @@ class UiSmokeTests(unittest.TestCase):
 
         dialog = MainDialog(self.store)
         try:
-            for table in (dialog.act_table, dialog.rule_table):
-                header = table.horizontalHeader()
-                for column in range(table.columnCount()):
-                    self.assertEqual(header.sectionResizeMode(column), QHeaderView.Interactive)
-                header.resizeSection(0, 180)
-                self.assertEqual(table.columnWidth(0), 180)
-                self.assertGreaterEqual(header.minimumSectionSize(), 40)
+            header = dialog.act_table.horizontalHeader()
+            for column in range(dialog.act_table.columnCount()):
+                self.assertEqual(header.sectionResizeMode(column), QHeaderView.Interactive)
+            header.resizeSection(0, 180)
+            self.assertEqual(dialog.act_table.columnWidth(0), 180)
+            self.assertGreaterEqual(header.minimumSectionSize(), 40)
+
+            rule_header = dialog.rule_table.horizontalHeader()
+            self.assertEqual(rule_header.sectionResizeMode(0), QHeaderView.Fixed)
+            self.assertEqual(dialog.rule_table.columnWidth(0), 96)
+            for column in range(1, dialog.rule_table.columnCount()):
+                self.assertEqual(rule_header.sectionResizeMode(column), QHeaderView.Interactive)
         finally:
             dialog.close()
 
@@ -157,6 +162,11 @@ class UiSmokeTests(unittest.TestCase):
             self.assertIsNotNone(holder)
             button = holder.findChild(QPushButton)
             self.assertIsNotNone(button)
+            from PyQt5.QtWidgets import QHeaderView
+
+            self.assertEqual(dialog.rule_table.horizontalHeader().sectionResizeMode(0), QHeaderView.Fixed)
+            self.assertEqual(dialog.rule_table.columnWidth(0), 96)
+            self.assertGreaterEqual(dialog.rule_table.columnWidth(0), button.width() + 12)
             self.assertTrue(button.isChecked())
             self.assertEqual(button.text(), "已启用")
 
