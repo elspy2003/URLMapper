@@ -23,6 +23,8 @@ without the consent of the people involved.
 - Live activity table: host, full URL (when decrypted), rule hit, HTTP status and bytes.
 - Rules: `from URL → to URL`, wildcard / `re:` host patterns, optional path prefix rewrite.
   Every rule row has an enable button: bright green "已启用" when active, grey "未启用" when off.
+  Each app in the list has a traffic-light LED: green = running, red = exited, off = not started,
+  yellow = starting.
   Export / import **all apps' configuration** (every app's id, name, path, arguments, port, switch
   flags and rules) as JSON with the **导出配置… / 导入配置…** buttons next to the rule buttons.
   Import replaces the whole app list; theme/window settings are not part of the file.

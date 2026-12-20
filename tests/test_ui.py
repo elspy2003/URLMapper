@@ -78,7 +78,8 @@ class UiSmokeTests(unittest.TestCase):
             self.assertEqual(dialog.app_list.count(), 1)
             self.assertEqual(dialog.rule_table.rowCount(), 1)
             self.assertEqual(dialog.rule_table.item(0, 1).text(), "cas-bridge.xethub.hf.co")
-            self.assertIn("1 条规则", dialog.app_list.item(0).text())
+            widget = dialog.app_list.itemWidget(dialog.app_list.item(0))
+            self.assertIn("1 条规则", widget.detail_label.text())
         finally:
             dialog.close()
 
@@ -300,6 +301,35 @@ class UiSmokeTests(unittest.TestCase):
             self.assertEqual([a.path for a in self.store.apps], [r"C:\fake\strata-desktop.exe", r"C:\fake\msedge.exe"])
             self.assertEqual(self.store.theme, "dark")  # 界面设置不受影响
             self.assertEqual(dialog.path_edit.text(), r"C:\fake\strata-desktop.exe")
+        finally:
+            dialog.close()
+
+    def test_app_status_traffic_light(self):
+        app = self.store.add_app(r"C:\fake\demo.exe")
+        dialog = MainDialog(self.store)
+        try:
+            widget = dialog.app_list.itemWidget(dialog.app_list.item(0))
+            self.assertIsNotNone(widget)
+            self.assertEqual(widget.led.property("level"), "off")
+            self.assertEqual(widget.led.toolTip(), "未启动")
+
+            dialog._states[app.id] = "运行中"
+            dialog._refresh_item(app)
+            self.assertEqual(widget.led.property("level"), "on-green")
+            self.assertEqual(widget.led.toolTip(), "运行中")
+
+            dialog._states[app.id] = "已退出"
+            dialog._refresh_item(app)
+            self.assertEqual(widget.led.property("level"), "on-red")
+            self.assertEqual(widget.led.toolTip(), "已退出")
+
+            dialog._states[app.id] = "启动中"
+            dialog._refresh_item(app)
+            self.assertEqual(widget.led.property("level"), "on-yellow")
+
+            dialog._states[app.id] = "未启动"
+            dialog._refresh_item(app)
+            self.assertEqual(widget.led.property("level"), "off")
         finally:
             dialog.close()
 

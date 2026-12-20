@@ -86,6 +86,14 @@ QPushButton#ruleToggle:unchecked {
 }
 QPushButton#ruleToggle:unchecked:hover { background: #e9eef5; }
 QWidget#ruleCell { background: transparent; }
+QWidget#appRow { background: transparent; }
+QLabel#appRowName { font-size: 13px; font-weight: 600; color: #0f172a; }
+QLabel#appRowDetail { font-size: 11px; color: #6b7785; }
+QLabel#statusLed { border-radius: 6px; }
+QLabel#statusLed[level="off"] { background: #d5dde7; border: 1px solid #c2cedd; }
+QLabel#statusLed[level="on-green"] { background: #2fbf71; border: 1px solid #1c8f52; }
+QLabel#statusLed[level="on-red"] { background: #e5484d; border: 1px solid #b82e33; }
+QLabel#statusLed[level="on-yellow"] { background: #e8b93f; border: 1px solid #bf9223; }
 QListWidget {
     background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 12px; outline: none;
 }
@@ -160,6 +168,14 @@ QPushButton#ruleToggle:unchecked {
 }
 QPushButton#ruleToggle:unchecked:hover { background: #1c2530; }
 QWidget#ruleCell { background: transparent; }
+QWidget#appRow { background: transparent; }
+QLabel#appRowName { font-size: 13px; font-weight: 600; color: #e6edf3; }
+QLabel#appRowDetail { font-size: 11px; color: #7d8794; }
+QLabel#statusLed { border-radius: 6px; }
+QLabel#statusLed[level="off"] { background: #1b2430; border: 1px solid #354252; }
+QLabel#statusLed[level="on-green"] { background: #34c77b; border: 1px solid #7ff0b5; }
+QLabel#statusLed[level="on-red"] { background: #e5484d; border: 1px solid #ff9a9e; }
+QLabel#statusLed[level="on-yellow"] { background: #e8b93f; border: 1px solid #ffe08a; }
 QListWidget {
     background: #0d131a; border: 1px solid #1c2530; border-radius: 12px; outline: none;
 }
@@ -341,6 +357,65 @@ class CopyableTable(QTableWidget):
             self.copy_column(1)
         elif chosen == copy_all:
             self.copy_all()
+
+
+class AppListRow(QWidget):
+    """应用列表行：图标 + 名称/详情 + 红绿灯状态灯。"""
+
+    _LEVELS = {
+        "运行中": "on-green",
+        "启动中": "on-yellow",
+        "已退出": "on-red",
+        "已结束": "on-red",
+        "启动失败": "on-red",
+    }
+
+    def __init__(self, name: str, detail: str, state: str, icon: QIcon | None = None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("appRow")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 4, 10, 4)
+        layout.setSpacing(10)
+
+        self.icon_label = QLabel()
+        self.icon_label.setFixedSize(28, 28)
+        if icon is not None and not icon.isNull():
+            self.icon_label.setPixmap(icon.pixmap(28, 28))
+
+        self.name_label = QLabel(name)
+        self.name_label.setObjectName("appRowName")
+        self.detail_label = QLabel(detail)
+        self.detail_label.setObjectName("appRowDetail")
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(0)
+        text_col.addWidget(self.name_label)
+        text_col.addWidget(self.detail_label)
+
+        self.led = QLabel()
+        self.led.setFixedSize(12, 12)
+        self.led.setObjectName("statusLed")
+
+        layout.addWidget(self.icon_label, 0, Qt.AlignVCenter)
+        layout.addLayout(text_col, 1)
+        layout.addWidget(self.led, 0, Qt.AlignVCenter)
+        self.set_state(state)
+
+    def set_name(self, name: str) -> None:
+        self.name_label.setText(name)
+
+    def set_detail(self, detail: str) -> None:
+        self.detail_label.setText(detail)
+
+    def set_state(self, state: str) -> None:
+        """运行中=绿灯，已退出/已结束=红灯，未启动=熄灭，启动中=黄灯。"""
+        self.led.setProperty("level", self._LEVELS.get(state, "off"))
+        self.led.setToolTip(state)
+        style = self.led.style()
+        style.unpolish(self.led)
+        style.polish(self.led)
+        self.led.update()
 
 
 class MainDialog(QDialog):
@@ -743,24 +818,34 @@ class MainDialog(QDialog):
                 self.act_table.setColumnWidth(column, width)
 
     # ------------------------------------------------------------------ 应用列表
-    def _item_text(self, app: AppEntry) -> str:
+    def _state_of(self, app: AppEntry) -> str:
         state = self._states.get(app.id)
         if state is None:
             state = "运行中" if app.id in self._procs else "未启动"
-        return f"{app.name}\n{app.port} · {len(app.rules)} 条规则 · {state}"
+        return state
+
+    def _item_text(self, app: AppEntry) -> str:
+        return f"{app.name}\n{app.port} · {len(app.rules)} 条规则 · {self._state_of(app)}"
 
     def _refresh_app_list(self) -> None:
         current = self._current_id()
         self.app_list.blockSignals(True)
         self.app_list.clear()
         for app in self.store.apps:
-            item = QListWidgetItem(self._item_text(app))
+            item = QListWidgetItem()
             item.setData(APP_ROLE, app.id)
+            item.setToolTip(self._item_text(app).replace("\n", "  "))
+            icon = None
             try:
-                item.setIcon(self._icon_provider.icon(QFileInfo(app.path)))
+                icon = self._icon_provider.icon(QFileInfo(app.path))
             except Exception:
                 pass
+            item.setSizeHint(QSize(0, 58))
             self.app_list.addItem(item)
+            self.app_list.setItemWidget(
+                item,
+                AppListRow(app.name, f"{app.port} · {len(app.rules)} 条规则", self._state_of(app), icon),
+            )
         self.app_list.blockSignals(False)
 
         if not self.store.apps:
@@ -780,7 +865,13 @@ class MainDialog(QDialog):
         for row in range(self.app_list.count()):
             item = self.app_list.item(row)
             if item and item.data(APP_ROLE) == app.id:
-                item.setText(self._item_text(app))
+                state = self._state_of(app)
+                item.setToolTip(self._item_text(app).replace("\n", "  "))
+                widget = self.app_list.itemWidget(item)
+                if isinstance(widget, AppListRow):
+                    widget.set_name(app.name)
+                    widget.set_detail(f"{app.port} · {len(app.rules)} 条规则")
+                    widget.set_state(state)
                 return
 
     def _selected_item(self) -> QListWidgetItem | None:
