@@ -36,7 +36,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..config import AppEntry, Store, ca_dir, export_app_config, import_app_config, port_available
+from ..config import AppEntry, Store, ca_dir, export_apps_config, import_apps_config, port_available
 from .. import __version__
 from ..launcher import AppProcess, proxy_environment
 from ..mitm import MitmManager
@@ -1061,30 +1061,32 @@ class MainDialog(QDialog):
         self.store.save()
 
     def _export_config(self) -> None:
-        app = self._current_app()
-        if app is None:
+        if not self.store.apps:
+            QMessageBox.information(self, "导出配置", "当前没有应用可以导出。")
             return
-        default_name = f"{app.name}-urlmapper-config.json"
-        path, _ = QFileDialog.getSaveFileName(self, "导出配置", default_name, "JSON 文件 (*.json)")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出全部应用配置", "urlmapper-config.json", "JSON 文件 (*.json)"
+        )
         if not path:
             return
         if not path.lower().endswith(".json"):
             path += ".json"
         try:
             Path(path).write_text(
-                json.dumps(export_app_config(app), ensure_ascii=False, indent=2),
+                json.dumps(export_apps_config(self.store.apps), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
         except OSError as exc:
             QMessageBox.warning(self, "导出失败", f"无法写入文件：\n{exc}")
             return
-        QMessageBox.information(self, "导出成功", f"已导出当前应用的配置：\n{path}")
+        QMessageBox.information(
+            self, "导出成功", f"已导出全部 {len(self.store.apps)} 个应用的配置：\n{path}"
+        )
 
     def _import_config(self) -> None:
-        app = self._current_app()
-        if app is None:
-            return
-        path, _ = QFileDialog.getOpenFileName(self, "导入配置", "", "JSON 文件 (*.json);;所有文件 (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入全部应用配置", "", "JSON 文件 (*.json);;所有文件 (*)"
+        )
         if not path:
             return
         try:
@@ -1092,24 +1094,35 @@ class MainDialog(QDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "导入失败", f"无法读取配置文件：\n{exc}")
             return
+        try:
+            new_apps = import_apps_config(data)
+        except ValueError as exc:
+            QMessageBox.warning(self, "导入失败", str(exc))
+            return
         answer = QMessageBox.question(
             self,
             "导入配置",
-            "将用导入文件替换当前应用的程序路径、参数、解密/代理开关和规则，是否继续？",
+            f"将用导入的 {len(new_apps)} 个应用替换当前全部 {len(self.store.apps)} 个应用"
+            "（路径、参数、开关、规则）；正在运行的应用会先被结束。是否继续？",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
         if answer != QMessageBox.Yes:
             return
-        try:
-            import_app_config(app, data)
-        except ValueError as exc:
-            QMessageBox.warning(self, "导入失败", str(exc))
-            return
+        for app_id in list(self._procs):
+            proc = self._procs.get(app_id)
+            if proc is not None:
+                try:
+                    proc.stop_and_wait()
+                except Exception:  # noqa: BLE001
+                    pass
+            self._force_stop(app_id, "已结束", keep_state=True)
+        self.store.apps = new_apps
         self.store.save()
-        self._fill_panel(app)
-        self._refresh_item(app)
-        QMessageBox.information(self, "导入成功", "已导入配置并替换当前应用的设置与规则。")
+        self._activity.clear()
+        self._states.clear()
+        self._refresh_app_list()
+        QMessageBox.information(self, "导入成功", f"已导入 {len(new_apps)} 个应用的配置。")
 
     # ------------------------------------------------------------------ 选项
     def _on_mitm_toggled(self, checked: bool) -> None:

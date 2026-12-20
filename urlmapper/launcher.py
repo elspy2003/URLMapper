@@ -121,6 +121,15 @@ class AppProcess(QObject):
         self._proc.terminate()
         QTimer.singleShot(2500, self._force_kill)
 
+    def stop_and_wait(self, msec: int = 2000) -> None:
+        """终止进程并等待退出（用于替换整个应用列表之前）。"""
+        if not self.running():
+            return
+        self._proc.terminate()
+        if not self._proc.waitForFinished(msec):
+            self._proc.kill()
+            self._proc.waitForFinished(1500)
+
     def _force_kill(self) -> None:
         if self.running():
             self._proc.kill()

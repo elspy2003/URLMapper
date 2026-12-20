@@ -1,6 +1,7 @@
 """无头 GUI 冒烟测试：主窗口能创建、应用能加载、活动表能渲染。"""
 
 import os
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -180,6 +181,69 @@ class UiSmokeTests(unittest.TestCase):
             self.assertTrue(button.isChecked())
             self.assertEqual(button.text(), "已启用")
             self.assertTrue(Store(Path(self._tmp.name) / "config.json").apps[0].rules[0].enabled)
+        finally:
+            dialog.close()
+
+    def test_selecting_second_app_updates_path_and_rules(self):
+        first = self.store.add_app(r"C:\fake\strata-desktop.exe")
+        first.rules.append(Rule(from_addr="https://huggingface.co", to_addr="https://hf-mirror.com"))
+        second = self.store.add_app(r"C:\fake\msedge.exe")
+        second.rules.append(Rule(from_addr="https://github.com", to_addr="https://gh-proxy.org/https://github.com"))
+        self.store.save()
+        dialog = MainDialog(self.store)
+        try:
+            dialog.app_list.setCurrentRow(1)
+            self.app.processEvents()
+            self.assertEqual(dialog.path_edit.text(), r"C:\fake\msedge.exe")
+            self.assertEqual(dialog.rule_table.item(0, 1).text(), "https://github.com")
+            self.assertEqual(dialog._current_app().id, second.id)
+
+            dialog.app_list.setCurrentRow(0)
+            self.app.processEvents()
+            self.assertEqual(dialog.path_edit.text(), r"C:\fake\strata-desktop.exe")
+            self.assertEqual(dialog.rule_table.item(0, 1).text(), "https://huggingface.co")
+        finally:
+            dialog.close()
+
+    def test_export_import_all_apps_handlers(self):
+        from unittest.mock import patch
+
+        from PyQt5.QtWidgets import QFileDialog, QMessageBox
+
+        first = self.store.add_app(r"C:\fake\strata-desktop.exe")
+        first.args = "--threads 8"
+        first.mitm = True
+        first.rules.append(Rule(from_addr="https://github.com/", to_addr="https://gh-proxy.org/https://github.com/", send_target_host=True))
+        second = self.store.add_app(r"C:\fake\msedge.exe")
+        second.rules.append(Rule(from_addr="https://huggingface.co", to_addr="https://hf-mirror.com"))
+        self.store.theme = "dark"
+        self.store.save()
+        dialog = MainDialog(self.store)
+        try:
+            path = Path(self._tmp.name) / "all.json"
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")), patch.object(
+                QMessageBox, "information", return_value=None
+            ):
+                dialog._export_config()
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(len(data["apps"]), 2)
+            self.assertNotIn("theme", data)
+
+            # 打乱当前配置：只剩一个应用且路径被改掉
+            self.store.apps = [self.store.apps[0]]
+            self.store.apps[0].path = r"C:\changed.exe"
+            self.store.save()
+            dialog._refresh_app_list()
+            self.assertEqual(dialog.app_list.count(), 1)
+
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")), patch.object(
+                QMessageBox, "question", return_value=QMessageBox.Yes
+            ), patch.object(QMessageBox, "information", return_value=None):
+                dialog._import_config()
+            self.assertEqual(dialog.app_list.count(), 2)
+            self.assertEqual([a.path for a in self.store.apps], [r"C:\fake\strata-desktop.exe", r"C:\fake\msedge.exe"])
+            self.assertEqual(self.store.theme, "dark")  # 界面设置不受影响
+            self.assertEqual(dialog.path_edit.text(), r"C:\fake\strata-desktop.exe")
         finally:
             dialog.close()
 

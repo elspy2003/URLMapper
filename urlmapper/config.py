@@ -96,55 +96,82 @@ class AppEntry:
         )
 
 
-APP_CONFIG_FORMAT = "urlmapper-app-config"
+APPS_CONFIG_FORMAT = "urlmapper-config"
 
 
-def export_app_config(app: AppEntry) -> dict:
-    """导出当前应用的设置与规则（不含 id / 应用名 / 端口）。"""
-    data = app.to_dict()
-    for key in ("id", "name", "port"):
-        data.pop(key, None)
-    return {"format": APP_CONFIG_FORMAT, "version": 1, "app": data}
+def export_apps_config(apps: list[AppEntry]) -> dict:
+    """导出全部应用的完整信息（不含主题 / 窗口等界面设置）。"""
+    return {"format": APPS_CONFIG_FORMAT, "version": 1, "apps": [app.to_dict() for app in apps]}
 
 
-def import_app_config(app: AppEntry, data: dict) -> None:
-    """用导入的配置替换 app 的路径、参数、开关与规则。
-
-    校验失败时抛出 ValueError，app 保持原样。
-    """
+def import_apps_config(data: dict) -> list[AppEntry]:
+    """解析并校验导入的配置文件，返回全部应用列表；失败时抛出 ValueError。"""
     if not isinstance(data, dict):
         raise ValueError("配置文件格式不正确")
-    item = data.get("app", data)
-    if not isinstance(item, dict):
-        raise ValueError("配置文件缺少 app 内容")
-    raw_rules = item.get("rules", [])
-    if not isinstance(raw_rules, list):
-        raise ValueError("rules 必须是数组")
-    rules: list[Rule] = []
-    for index, raw in enumerate(raw_rules, 1):
+    raw_apps = data.get("apps")
+    if not isinstance(raw_apps, list):
+        raise ValueError("配置文件缺少 apps 数组（旧版单应用配置不再支持）")
+    if not raw_apps:
+        raise ValueError("配置文件中没有应用")
+    apps: list[AppEntry] = []
+    seen_ids: set[str] = set()
+    seen_paths: set[str] = set()
+    seen_ports: set[int] = set()
+    for index, raw in enumerate(raw_apps, 1):
         if not isinstance(raw, dict):
-            raise ValueError(f"第 {index} 条规则不是对象")
-        rule = Rule(
-            from_addr=str(raw.get("from", "")),
-            to_addr=str(raw.get("to", "")),
-            enabled=bool(raw.get("enabled", True)),
-            ignore_upstream_cert=bool(raw.get("ignore_upstream_cert", False)),
-            send_target_host=bool(raw.get("send_target_host", False)),
-            note=str(raw.get("note", "")),
+            raise ValueError(f"第 {index} 个应用不是对象")
+        path = str(raw.get("path", "")).strip()
+        if not path:
+            raise ValueError(f"第 {index} 个应用缺少程序路径")
+        if path.lower() in seen_paths:
+            raise ValueError(f"第 {index} 个应用的程序路径重复：{path}")
+        seen_paths.add(path.lower())
+        app_id = str(raw.get("id") or uuid.uuid4().hex)
+        if app_id in seen_ids:
+            raise ValueError(f"第 {index} 个应用的 id 重复")
+        seen_ids.add(app_id)
+        try:
+            port = int(raw.get("port") or 0)
+        except (TypeError, ValueError):
+            port = -1
+        if port < 1 or port > 65535:
+            raise ValueError(f"第 {index} 个应用的端口无效")
+        if port in seen_ports:
+            raise ValueError(f"第 {index} 个应用的端口重复：{port}")
+        seen_ports.add(port)
+        raw_rules = raw.get("rules", [])
+        if not isinstance(raw_rules, list):
+            raise ValueError(f"第 {index} 个应用的 rules 必须是数组")
+        rules: list[Rule] = []
+        for rule_index, raw_rule in enumerate(raw_rules, 1):
+            if not isinstance(raw_rule, dict):
+                raise ValueError(f"第 {index} 个应用的第 {rule_index} 条规则不是对象")
+            rule = Rule(
+                from_addr=str(raw_rule.get("from", "")),
+                to_addr=str(raw_rule.get("to", "")),
+                enabled=bool(raw_rule.get("enabled", True)),
+                ignore_upstream_cert=bool(raw_rule.get("ignore_upstream_cert", False)),
+                send_target_host=bool(raw_rule.get("send_target_host", False)),
+                note=str(raw_rule.get("note", "")),
+            )
+            problem = rule.problem()
+            if problem:
+                raise ValueError(f"第 {index} 个应用的第 {rule_index} 条规则无效：{problem}")
+            rules.append(rule)
+        apps.append(
+            AppEntry(
+                id=app_id,
+                name=str(raw.get("name") or Path(path).name or "应用"),
+                path=path,
+                args=str(raw.get("args", "")),
+                port=port,
+                mitm=bool(raw.get("mitm", False)),
+                use_upstream=bool(raw.get("use_upstream", False)),
+                upstream=str(raw.get("upstream", "")),
+                rules=rules,
+            )
         )
-        problem = rule.problem()
-        if problem:
-            raise ValueError(f"第 {index} 条规则无效：{problem}")
-        rules.append(rule)
-    path = str(item.get("path", app.path)).strip()
-    if not path:
-        raise ValueError("配置缺少程序路径")
-    app.path = path
-    app.args = str(item.get("args", app.args))
-    app.mitm = bool(item.get("mitm", app.mitm))
-    app.use_upstream = bool(item.get("use_upstream", app.use_upstream))
-    app.upstream = str(item.get("upstream", app.upstream))
-    app.rules = rules
+    return apps
 
 
 class Store:
