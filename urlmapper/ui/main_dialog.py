@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -35,7 +36,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..config import AppEntry, Store, ca_dir, port_available
+from ..config import AppEntry, Store, ca_dir, export_app_config, import_app_config, port_available
 from .. import __version__
 from ..launcher import AppProcess, proxy_environment
 from ..mitm import MitmManager
@@ -51,28 +52,29 @@ ACTIVITY_LIMIT = 200
 FONT_MONO = "Consolas"
 
 LIGHT_QSS = """
-QDialog { background: #f2f5f9; }
+QDialog { background: #eef2f6; }
 QWidget { color: #0f172a; }
-QFrame#card { background: #ffffff; border: 1px solid #e4e9f0; border-radius: 14px; }
-QLabel#appTitle { font-size: 19px; font-weight: 700; color: #0b1220; }
+QFrame#card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; }
+QLabel#appTitle { font-size: 21px; font-weight: 700; color: #0b1220; }
 QLabel#appTagline { color: #7b8794; font-size: 12px; }
 QLabel#sectionTitle { color: #6b7785; font-size: 12px; font-weight: 600; }
 QLabel#muted { color: #7b8794; }
 QPushButton {
-    background: #f8fafc; border: 1px solid #dde4ec; border-radius: 8px;
-    padding: 6px 14px; color: #24303d;
+    background: #ffffff; border: 1px solid #d8e0ea; border-radius: 17px;
+    padding: 7px 16px; min-height: 18px; color: #24303d;
 }
 QPushButton:hover { background: #eef3f9; border-color: #c8d3e0; }
 QPushButton:pressed { background: #e6edf6; }
-QPushButton:disabled { color: #a3adba; border-color: #e6ebf1; }
+QPushButton:disabled { color: #a3adba; border-color: #e6ebf1; background: #f7f9fb; }
 QPushButton#primary {
-    background: #2563eb; border: 1px solid #2563eb; color: #ffffff;
-    border-radius: 8px; padding: 8px 20px; font-weight: 600;
+    background: #10b981; border: 1px solid #10b981; color: #ffffff;
+    border-radius: 18px; padding: 8px 22px; min-height: 18px; font-weight: 700;
 }
-QPushButton#primary:hover { background: #3b82f6; }
-QPushButton#primary:disabled { background: #b8cdf3; border-color: #b8cdf3; }
+QPushButton#primary:hover { background: #0ea472; }
+QPushButton#primary:disabled { background: #b7e4d5; border-color: #b7e4d5; color: #f3fbf8; }
 QPushButton#ruleToggle {
-    border-radius: 11px; padding: 2px 8px; font-weight: 600; font-size: 12px;
+    border-radius: 11px; padding: 2px 8px; min-height: 16px; max-height: 16px;
+    font-weight: 600; font-size: 12px;
     min-width: 58px;
 }
 QPushButton#ruleToggle:checked {
@@ -85,25 +87,25 @@ QPushButton#ruleToggle:unchecked {
 QPushButton#ruleToggle:unchecked:hover { background: #e9eef5; }
 QWidget#ruleCell { background: transparent; }
 QListWidget {
-    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 10px; outline: none;
+    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 12px; outline: none;
 }
-QListWidget::item { padding: 8px; border-bottom: 1px solid #eef2f7; border-left: 3px solid transparent; }
+QListWidget::item { padding: 10px 8px; border-bottom: 1px solid #eef2f7; border-left: 3px solid transparent; }
 QListWidget::item:hover { background: #f2f7fd; }
 QListWidget::item:selected { background: #e8f2ff; border-left: 3px solid #2563eb; color: #0f172a; }
 QTableWidget {
-    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 10px;
+    background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 12px;
     gridline-color: #eef2f7; selection-background-color: #e8f2ff;
 }
 QHeaderView::section {
-    background: #f6f8fb; color: #64748b; border: none;
+    background: #fbfcfe; color: #7b8794; border: none;
     border-right: 1px solid #e6ebf1; border-bottom: 1px solid #e6ebf1;
-    padding: 6px; font-weight: 600;
+    padding: 8px; font-weight: 600; font-size: 12px;
 }
 QLineEdit {
-    background: #ffffff; border: 1px solid #d8e0ea; border-radius: 8px;
-    padding: 6px 8px; color: #0f172a; selection-background-color: #2563eb;
+    background: #ffffff; border: 1px solid #d8e0ea; border-radius: 10px;
+    padding: 7px 10px; color: #0f172a; selection-background-color: #2563eb;
 }
-QLineEdit:focus { border-color: #2563eb; }
+QLineEdit:focus { border-color: #10b981; }
 QLineEdit:disabled { background: #f4f6f9; color: #9aa5b1; border-color: #e6ebf1; }
 QCheckBox { spacing: 8px; color: #334155; }
 QMenu { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px; }
@@ -124,28 +126,29 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 """
 
 DARK_QSS = """
-QDialog { background: #0d1117; }
+QDialog { background: #0a0e13; }
 QWidget { color: #e6edf3; }
-QFrame#card { background: #141a21; border: 1px solid #222b35; border-radius: 14px; }
-QLabel#appTitle { font-size: 19px; font-weight: 700; color: #f0f6fc; }
+QFrame#card { background: #11171f; border: 1px solid #1f2934; border-radius: 16px; }
+QLabel#appTitle { font-size: 21px; font-weight: 700; color: #f0f6fc; }
 QLabel#appTagline { color: #7d8794; font-size: 12px; }
 QLabel#sectionTitle { color: #8d9aa8; font-size: 12px; font-weight: 600; }
 QLabel#muted { color: #7d8794; }
 QPushButton {
-    background: #1b222b; border: 1px solid #2a3542; border-radius: 8px;
-    padding: 6px 14px; color: #dbe4ee;
+    background: #18202a; border: 1px solid #263241; border-radius: 17px;
+    padding: 7px 16px; min-height: 18px; color: #dbe4ee;
 }
-QPushButton:hover { background: #222c37; border-color: #3a4a5c; }
-QPushButton:pressed { background: #151b22; }
-QPushButton:disabled { color: #5c6672; border-color: #232b34; }
+QPushButton:hover { background: #1f2a36; border-color: #33465a; }
+QPushButton:pressed { background: #141b23; }
+QPushButton:disabled { color: #55606d; border-color: #1f2833; background: #121820; }
 QPushButton#primary {
-    background: #2f81f7; border: 1px solid #2f81f7; color: #ffffff;
-    border-radius: 8px; padding: 8px 20px; font-weight: 600;
+    background: #2ee6a8; border: 1px solid #2ee6a8; color: #04231b;
+    border-radius: 18px; padding: 8px 22px; min-height: 18px; font-weight: 700;
 }
-QPushButton#primary:hover { background: #4b95ff; }
-QPushButton#primary:disabled { background: #1c3a5e; border-color: #1c3a5e; color: #7f93a8; }
+QPushButton#primary:hover { background: #57f0bc; }
+QPushButton#primary:disabled { background: #1d3a33; border-color: #1d3a33; color: #6f8f86; }
 QPushButton#ruleToggle {
-    border-radius: 11px; padding: 2px 8px; font-weight: 600; font-size: 12px;
+    border-radius: 11px; padding: 2px 8px; min-height: 16px; max-height: 16px;
+    font-weight: 600; font-size: 12px;
     min-width: 58px;
 }
 QPushButton#ruleToggle:checked {
@@ -158,27 +161,27 @@ QPushButton#ruleToggle:unchecked {
 QPushButton#ruleToggle:unchecked:hover { background: #1c2530; }
 QWidget#ruleCell { background: transparent; }
 QListWidget {
-    background: #0f141a; border: 1px solid #1e2732; border-radius: 10px; outline: none;
+    background: #0d131a; border: 1px solid #1c2530; border-radius: 12px; outline: none;
 }
-QListWidget::item { padding: 8px; border-bottom: 1px solid #161d26; border-left: 3px solid transparent; }
+QListWidget::item { padding: 10px 8px; border-bottom: 1px solid #131a22; border-left: 3px solid transparent; }
 QListWidget::item:hover { background: #131b24; }
 QListWidget::item:selected {
     background: #12232c; border-left: 3px solid #2ee6a8; color: #eafff7;
 }
 QTableWidget {
-    background: #0f141a; border: 1px solid #1e2732; border-radius: 10px;
-    gridline-color: #171f29; selection-background-color: #16242e;
+    background: #0d131a; border: 1px solid #1c2530; border-radius: 12px;
+    gridline-color: #151d26; selection-background-color: #16242e;
 }
 QHeaderView::section {
-    background: #121920; color: #8d9aa8; border: none;
-    border-right: 1px solid #1e2732; border-bottom: 1px solid #1e2732;
-    padding: 6px; font-weight: 600;
+    background: #0d131a; color: #7d8794; border: none;
+    border-right: 1px solid #1c2530; border-bottom: 1px solid #1c2530;
+    padding: 8px; font-weight: 600; font-size: 12px;
 }
 QLineEdit {
-    background: #0e141a; border: 1px solid #26313d; border-radius: 8px;
-    padding: 6px 8px; color: #e6edf3; selection-background-color: #2f81f7;
+    background: #0d131a; border: 1px solid #22303d; border-radius: 10px;
+    padding: 7px 10px; color: #e6edf3; selection-background-color: #2f81f7;
 }
-QLineEdit:focus { border-color: #2f81f7; }
+QLineEdit:focus { border-color: #2ee6a8; }
 QLineEdit:disabled { background: #0b1015; color: #5c6672; border-color: #1c242d; }
 QCheckBox { spacing: 8px; color: #c9d4df; }
 QMenu { background: #141a21; border: 1px solid #26313d; border-radius: 8px; padding: 4px; }
@@ -590,9 +593,18 @@ class MainDialog(QDialog):
         self.edit_rule_btn.clicked.connect(self._edit_rule)
         self.del_rule_btn = QPushButton("删除")
         self.del_rule_btn.clicked.connect(self._delete_rule)
+        self.import_rules_btn = QPushButton("导入配置…")
+        self.import_rules_btn.setToolTip("从 JSON 文件导入规则配置")
+        self.export_rules_btn = QPushButton("导出配置…")
+        self.export_rules_btn.setToolTip("把当前应用的规则导出为 JSON 文件")
+        self.import_rules_btn.clicked.connect(self._import_config)
+        self.export_rules_btn.clicked.connect(self._export_config)
         rule_buttons.addWidget(self.add_rule_btn)
         rule_buttons.addWidget(self.edit_rule_btn)
         rule_buttons.addWidget(self.del_rule_btn)
+        rule_buttons.addSpacing(6)
+        rule_buttons.addWidget(self.import_rules_btn)
+        rule_buttons.addWidget(self.export_rules_btn)
         rule_buttons.addStretch(1)
         layout.addLayout(rule_buttons)
 
@@ -837,6 +849,8 @@ class MainDialog(QDialog):
             self.add_rule_btn,
             self.edit_rule_btn,
             self.del_rule_btn,
+            self.import_rules_btn,
+            self.export_rules_btn,
             self.mitm_check,
             self.cert_btn,
             self.upstream_check,
@@ -1041,6 +1055,57 @@ class MainDialog(QDialog):
         rule.enabled = bool(checked)
         button.setText("已启用" if checked else "未启用")
         self.store.save()
+
+    def _export_config(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        default_name = f"{app.name}-urlmapper-config.json"
+        path, _ = QFileDialog.getSaveFileName(self, "导出配置", default_name, "JSON 文件 (*.json)")
+        if not path:
+            return
+        if not path.lower().endswith(".json"):
+            path += ".json"
+        try:
+            Path(path).write_text(
+                json.dumps(export_app_config(app), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            QMessageBox.warning(self, "导出失败", f"无法写入文件：\n{exc}")
+            return
+        QMessageBox.information(self, "导出成功", f"已导出当前应用的配置：\n{path}")
+
+    def _import_config(self) -> None:
+        app = self._current_app()
+        if app is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "导入配置", "", "JSON 文件 (*.json);;所有文件 (*)")
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "导入失败", f"无法读取配置文件：\n{exc}")
+            return
+        answer = QMessageBox.question(
+            self,
+            "导入配置",
+            "将用导入文件替换当前应用的程序路径、参数、解密/代理开关和规则，是否继续？",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            import_app_config(app, data)
+        except ValueError as exc:
+            QMessageBox.warning(self, "导入失败", str(exc))
+            return
+        self.store.save()
+        self._fill_panel(app)
+        self._refresh_item(app)
+        QMessageBox.information(self, "导入成功", "已导入配置并替换当前应用的设置与规则。")
 
     # ------------------------------------------------------------------ 选项
     def _on_mitm_toggled(self, checked: bool) -> None:

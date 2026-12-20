@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from urlmapper.config import AppEntry, Store
+from urlmapper.config import AppEntry, Store, export_app_config, import_app_config
 from urlmapper.rules import Rule
 
 
@@ -44,6 +44,52 @@ class StoreTests(unittest.TestCase):
         second = store.add_app(r"C:\b.exe")
         self.assertNotEqual(first.port, second.port)
         self.assertGreater(first.port, 1024)
+
+    def test_export_import_app_config(self):
+        source = AppEntry(
+            id="src",
+            name="demo.exe",
+            path=r"C:\Apps\demo.exe",
+            args="--threads 8",
+            port=8899,
+            mitm=True,
+            use_upstream=True,
+            upstream="127.0.0.1:7897",
+            rules=[
+                Rule(
+                    from_addr="https://github.com",
+                    to_addr="https://gh-proxy.org/https://github.com",
+                    enabled=True,
+                    send_target_host=True,
+                ),
+                Rule(from_addr="https://huggingface.co", to_addr="https://hf-mirror.com", enabled=False),
+            ],
+        )
+        exported = export_app_config(source)
+        self.assertEqual(exported["format"], "urlmapper-app-config")
+        self.assertNotIn("id", exported["app"])
+        self.assertNotIn("port", exported["app"])
+
+        target = AppEntry(id="dst", name="other.exe", path=r"D:\other.exe", port=8900)
+        import_app_config(target, json.loads(json.dumps(exported)))
+        self.assertEqual(target.path, source.path)
+        self.assertEqual(target.args, "--threads 8")
+        self.assertTrue(target.mitm)
+        self.assertTrue(target.use_upstream)
+        self.assertEqual(target.upstream, "127.0.0.1:7897")
+        self.assertEqual([r.to_addr for r in target.rules], [r.to_addr for r in source.rules])
+        self.assertFalse(target.rules[1].enabled)
+        self.assertTrue(target.rules[0].send_target_host)
+        self.assertEqual(target.port, 8900)  # 端口 / 应用名不随导入改变
+        self.assertEqual(target.name, "other.exe")
+
+    def test_import_invalid_leaves_app_unchanged(self):
+        app = AppEntry(id="a", name="demo.exe", path=r"C:\demo.exe", rules=[Rule("a.test", "b.test")])
+        with self.assertRaises(ValueError):
+            import_app_config(app, {"app": {"path": r"X:\changed.exe", "rules": [{"from": "", "to": "b.test"}]}})
+        self.assertEqual(app.path, r"C:\demo.exe")
+        self.assertEqual(len(app.rules), 1)
+        self.assertEqual(app.rules[0].from_addr, "a.test")
 
     def test_remove(self):
         store = Store(self.path)

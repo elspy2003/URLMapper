@@ -96,6 +96,57 @@ class AppEntry:
         )
 
 
+APP_CONFIG_FORMAT = "urlmapper-app-config"
+
+
+def export_app_config(app: AppEntry) -> dict:
+    """导出当前应用的设置与规则（不含 id / 应用名 / 端口）。"""
+    data = app.to_dict()
+    for key in ("id", "name", "port"):
+        data.pop(key, None)
+    return {"format": APP_CONFIG_FORMAT, "version": 1, "app": data}
+
+
+def import_app_config(app: AppEntry, data: dict) -> None:
+    """用导入的配置替换 app 的路径、参数、开关与规则。
+
+    校验失败时抛出 ValueError，app 保持原样。
+    """
+    if not isinstance(data, dict):
+        raise ValueError("配置文件格式不正确")
+    item = data.get("app", data)
+    if not isinstance(item, dict):
+        raise ValueError("配置文件缺少 app 内容")
+    raw_rules = item.get("rules", [])
+    if not isinstance(raw_rules, list):
+        raise ValueError("rules 必须是数组")
+    rules: list[Rule] = []
+    for index, raw in enumerate(raw_rules, 1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"第 {index} 条规则不是对象")
+        rule = Rule(
+            from_addr=str(raw.get("from", "")),
+            to_addr=str(raw.get("to", "")),
+            enabled=bool(raw.get("enabled", True)),
+            ignore_upstream_cert=bool(raw.get("ignore_upstream_cert", False)),
+            send_target_host=bool(raw.get("send_target_host", False)),
+            note=str(raw.get("note", "")),
+        )
+        problem = rule.problem()
+        if problem:
+            raise ValueError(f"第 {index} 条规则无效：{problem}")
+        rules.append(rule)
+    path = str(item.get("path", app.path)).strip()
+    if not path:
+        raise ValueError("配置缺少程序路径")
+    app.path = path
+    app.args = str(item.get("args", app.args))
+    app.mitm = bool(item.get("mitm", app.mitm))
+    app.use_upstream = bool(item.get("use_upstream", app.use_upstream))
+    app.upstream = str(item.get("upstream", app.upstream))
+    app.rules = rules
+
+
 class Store:
     """config.json 的读写入口，UI 每次修改后调用 :meth:`save`。"""
 
