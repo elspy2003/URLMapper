@@ -91,6 +91,29 @@ Download `URLMapper.exe` from Releases, double-click it, and follow Quick start 
 
 The target program must be started from URLMapper so it inherits the proxy environment.
 
+## When the original link is unavailable: redirect to a mirror
+
+If the original host is unreachable or too slow on your network (for example `github.com` or
+`huggingface.co`), URLMapper can send the request to a mirror **that you choose**:
+
+1. **Find a mirror yourself.** Look for a mirror that is reachable from your network and that you
+   trust, and check its usage notes and terms. URLMapper does not provide or maintain mirrors.
+2. Add a rule mapping the original address to that mirror:
+   - Hugging Face: From `https://huggingface.co` → To `https://hf-mirror.com`.
+   - GitHub: From `https://github.com` → To `https://gh-proxy.org/https://github.com`
+     (this kind of GitHub download proxy expects the original URL as a path prefix; see
+     Rule semantics below for how slashes are handled).
+3. Tick **向目标发送目标主机名** (rewrite Host) and enable **解密 HTTPS** (install the local CA
+   once). Cross-domain/path rewrites do not take effect in tunnel mode.
+4. Click **▶ 启动应用** and retry the download. If the mirror still does not work, find another
+   mirror and edit the rule's **To** address.
+
+URLMapper does **not** provide, recommend, monitor or guarantee any mirror. Availability,
+content, safety, legality and terms of a mirror are the mirror operator's responsibility. The
+addresses above are only format examples and may change or disappear; verify a mirror yourself
+before using it, and do not use an unknown mirror. Do not use URLMapper to bypass access
+controls, paywalls or authentication; if the original service works, prefer not to redirect.
+
 ## Rule semantics
 
 - **Full URL in From** (`http://` or `https://`): the rule is a literal string prefix replacement.
