@@ -301,7 +301,7 @@ class ProxyServer:
     async def _handle_connect(self, reader, writer, authority: str) -> None:
         host, port = split_authority(authority)
         rules = self._rules_provider()
-        new_host, new_port, _new_path, rule = apply_rules(rules, host, port, "")
+        _new_scheme, new_host, new_port, _new_path, rule = apply_rules(rules, "https", host, port, "", tunnel=True)
         addr = format_address("https", host, port)
         action = "改写" if rule else "直达"
         target_text = f"{new_host}:{new_port}" if rule else ""
@@ -385,10 +385,10 @@ class ProxyServer:
             raise ProxyError("请求缺少 Host")
 
         rules = self._rules_provider()
-        new_host, new_port, new_path, rule = apply_rules(rules, host, port, path)
+        new_scheme, new_host, new_port, new_path, rule = apply_rules(rules, "http", host, port, path)
         addr = format_address("http", host, port, path)
         action = "改写" if rule else "直达"
-        target_text = format_address("http", new_host, new_port, new_path) if rule else ""
+        target_text = format_address(new_scheme, new_host, new_port, new_path) if rule else ""
         eid = uuid.uuid4().hex[:10]
         self._traffic(eid, "start", addr, action, target_text, "连接中")
 
@@ -399,7 +399,8 @@ class ProxyServer:
             return
 
         host_for_header = new_host if (rule and rule.send_target_host) else host
-        if new_port == 80:
+        default_new_port = 443 if new_scheme == "https" else 80
+        if new_port == default_new_port:
             host_value = host_for_header
         else:
             host_value = f"{host_for_header}:{new_port}"
@@ -414,7 +415,11 @@ class ProxyServer:
         request = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
 
         try:
-            if self.upstream:
+            if new_scheme == "https":
+                up_reader, up_writer = await self._open_tls(
+                    new_host, new_port, bool(rule and rule.ignore_upstream_cert)
+                )
+            elif self.upstream:
                 url = f"http://{new_host}" + ("" if new_port == 80 else f":{new_port}") + new_path
                 request = request.replace(
                     f"{method} {new_path} {version}".encode("latin-1"),
@@ -477,10 +482,10 @@ class ProxyServer:
             path = target or "/"
 
         rules = self._rules_provider()
-        new_host, new_port, new_path, rule = apply_rules(rules, host, port, path)
+        new_scheme, new_host, new_port, new_path, rule = apply_rules(rules, "https", host, port, path)
         addr = format_address("https", host, port, path)
         action = "改写" if rule else "直达"
-        target_text = format_address("https", new_host, new_port, new_path) if rule else ""
+        target_text = format_address(new_scheme, new_host, new_port, new_path) if rule else ""
         eid = uuid.uuid4().hex[:10]
         self._traffic(eid, "start", addr, action, target_text, "连接中")
 
@@ -491,7 +496,8 @@ class ProxyServer:
             return
 
         host_for_header = new_host if (rule and rule.send_target_host) else host
-        host_value = host_for_header if new_port == 443 else f"{host_for_header}:{new_port}"
+        default_new_port = 443 if new_scheme == "https" else 80
+        host_value = host_for_header if new_port == default_new_port else f"{host_for_header}:{new_port}"
         lines = [f"{method} {new_path} {version}"]
         for name, value in headers:
             low = name.lower()
@@ -504,7 +510,10 @@ class ProxyServer:
 
         ignore_cert = bool(rule and rule.ignore_upstream_cert)
         try:
-            up_reader, up_writer = await self._open_tls(new_host, new_port, ignore_cert)
+            if new_scheme == "https":
+                up_reader, up_writer = await self._open_tls(new_host, new_port, ignore_cert)
+            else:
+                up_reader, up_writer = await self._open_tcp(new_host, new_port)
         except Exception as exc:  # noqa: BLE001
             self._traffic(eid, "end", addr, action, target_text, "失败", str(exc), error=True)
             await self._send_error(writer, 502, f"无法连接 {new_host}:{new_port}：{exc}")

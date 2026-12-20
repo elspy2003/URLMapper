@@ -48,8 +48,9 @@ class RuleDialog(QDialog):
         layout.addWidget(self.send_host)
 
         hint = QLabel(
-            "地址可只填主机名，原地址支持 * 通配（如 *.xethub.hf.co）或 re: 正则；"
-            "带路径的规则只在开启「解密 HTTPS」后才会命中。"
+            "原地址写完整地址（如 https://github.com）时按字符串直接替换：请求 URL 以原地址开头，"
+            "就把开头这段换成「改为」，其余原样拼接（不补 /、不校验）。"
+            "只填主机名时仍按主机替换，支持 * 通配和 re: 正则；路径替换需开启「解密 HTTPS」。"
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color:#666;")

@@ -65,7 +65,8 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(Rule(from_addr="a.test", to_addr="*.b.test").problem())
 
     def test_problem_scheme_mismatch(self):
-        self.assertTrue(Rule(from_addr="https://a.test", to_addr="http://b.test").problem())
+        # 完整 URL 规则按字符串直接替换，不再校验协议是否一致
+        self.assertEqual(Rule(from_addr="https://a.test", to_addr="http://b.test").problem(), "")
 
     def test_valid(self):
         self.assertEqual(Rule(from_addr="https://a.test", to_addr="b.test").problem(), "")
@@ -99,24 +100,93 @@ class ApplyRulesTests(unittest.TestCase):
             Rule(from_addr="a.test", to_addr="first.test"),
             Rule(from_addr="a.test", to_addr="second.test"),
         ]
-        host, port, path, rule = apply_rules(rules, "a.test", 443, "")
+        _scheme, host, port, path, rule = apply_rules(rules, "https", "a.test", 443, "")
         self.assertEqual((host, port, rule.to_addr), ("first.test", 443, "first.test"))
 
     def test_wildcard_and_port(self):
         rules = [Rule(from_addr="*.xethub.hf.co", to_addr="127.0.0.1:9000")]
-        host, port, _path, rule = apply_rules(rules, "cas-bridge.xethub.hf.co", 443, "")
+        _scheme, host, port, _path, rule = apply_rules(rules, "https", "cas-bridge.xethub.hf.co", 443, "")
         self.assertEqual((host, port), ("127.0.0.1", 9000))
         self.assertIsNotNone(rule)
 
     def test_no_match_keeps_original(self):
-        host, port, path, rule = apply_rules([], "a.test", 443, "/x")
+        _scheme, host, port, path, rule = apply_rules([], "https", "a.test", 443, "/x")
         self.assertEqual((host, port, path), ("a.test", 443, "/x"))
         self.assertIsNone(rule)
 
     def test_dest_port_kept_when_missing(self):
         rules = [Rule(from_addr="a.test:8443", to_addr="b.test")]
-        host, port, _path, _rule = apply_rules(rules, "a.test", 8443, "")
+        _scheme, host, port, _path, _rule = apply_rules(rules, "https", "a.test", 8443, "")
         self.assertEqual((host, port), ("b.test", 8443))
+
+    def test_url_literal_replacement_examples(self):
+        cases = [
+            (
+                "https://github.com/",
+                "https://gh-proxy.org/https://github.com/",
+                "/xxx",
+                "https://gh-proxy.org/https://github.com/xxx",
+            ),
+            (
+                "https://github.com",
+                "https://gh-proxy.org/https://github.com/",
+                "/xxx",
+                "https://gh-proxy.org/https://github.com//xxx",
+            ),
+            (
+                "https://github.com/",
+                "https://gh-proxy.org/https://github.com",
+                "/xxx",
+                "https://gh-proxy.org/https://github.comxxx",
+            ),
+            (
+                "https://github.com",
+                "https://gh-proxy.org",
+                "/xxx",
+                "https://gh-proxy.org/xxx",
+            ),
+            (
+                "https://github.com",
+                "https://gh-proxy.org",
+                "/a/b?x=1",
+                "https://gh-proxy.org/a/b?x=1",
+            ),
+        ]
+        for from_addr, to_addr, path, expected in cases:
+            scheme, host, port, new_path, rule = apply_rules(
+                [Rule(from_addr=from_addr, to_addr=to_addr)], "https", "github.com", 443, path
+            )
+            self.assertIsNotNone(rule, from_addr)
+            self.assertEqual(format_address(scheme, host, port, new_path), expected)
+
+    def test_url_rule_is_literal_and_drops_scheme_validation(self):
+        rule = Rule(from_addr="https://github.com", to_addr="http://mirror.test")
+        scheme, host, port, new_path, matched = apply_rules([rule], "https", "github.com", 443, "/x")
+        self.assertIsNotNone(matched)
+        self.assertEqual((scheme, host, port, new_path), ("http", "mirror.test", 80, "/x"))
+
+    def test_url_rule_requires_scheme(self):
+        rule = Rule(from_addr="https://github.com", to_addr="https://mirror.test")
+        _scheme, host, _port, _path, matched = apply_rules([rule], "http", "github.com", 80, "/x")
+        self.assertIsNone(matched)
+        self.assertEqual(host, "github.com")
+
+    def test_url_rule_without_scheme_in_target_uses_original_scheme(self):
+        rule = Rule(from_addr="https://github.com", to_addr="mirror.test")
+        scheme, host, port, new_path, matched = apply_rules([rule], "https", "github.com", 443, "/x")
+        self.assertIsNotNone(matched)
+        self.assertEqual((scheme, host, port, new_path), ("https", "mirror.test", 443, "/x"))
+
+    def test_url_rule_in_tunnel_only_when_no_path_prefix(self):
+        with_prefix = Rule(from_addr="https://github.com", to_addr="https://gh-proxy.org/https://github.com")
+        _scheme, host, _port, _path, matched = apply_rules([with_prefix], "https", "github.com", 443, "", tunnel=True)
+        self.assertIsNone(matched)
+        self.assertEqual(host, "github.com")
+
+        host_only = Rule(from_addr="https://github.com", to_addr="https://gh-proxy.org")
+        _scheme, host, port, _path, matched = apply_rules([host_only], "https", "github.com", 443, "", tunnel=True)
+        self.assertIsNotNone(matched)
+        self.assertEqual((host, port), ("gh-proxy.org", 443))
 
 
 class FormatTests(unittest.TestCase):

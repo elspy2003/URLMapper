@@ -1,10 +1,12 @@
 """重定向地址的解析与匹配。
 
-规则由「原地址」和「改为」两段文本组成，两个都支持三种写法：
+规则由「原地址」和「改为」两段文本组成：
 
-* 完整 URL：``https://cas-bridge.xethub.hf.co`` / ``https://cas-bridge.xethub.hf.co/v1/``
-* 主机名（可带端口、可带路径）：``cas-bridge.xethub.hf.co`` / ``cas-bridge.xethub.hf.co:8443``
-* 原地址还支持通配符 ``*.xethub.hf.co``，或正则 ``re:^(.+\\.)?xethub\\.hf\\.co$``
+* 原地址以 ``http://`` / ``https://`` 开头：按**字符串前缀**匹配完整 URL，
+  命中后把开头这段原样替换成「改为」，其余部分直接拼接；不补 ``/``、不做校验。
+  例：``https://github.com`` → ``https://gh-proxy.org/https://github.com``。
+* 其他写法（主机名、通配符 ``*.xethub.hf.co``、正则 ``re:...``）：按主机匹配，
+  只替换主机/端口，路径保持不变；带路径的规则需开启 HTTPS 解密。
 
 匹配顺序为「列表里第一条命中即生效」，只改写一次，不会链式叠加。
 """
@@ -134,12 +136,19 @@ class Rule:
         except (AddressError, ValueError):
             return None
 
+    def is_url_rule(self) -> bool:
+        """原地址是带协议的完整 URL 时，按字符串字面替换。"""
+        return self.from_addr.strip().lower().startswith(("http://", "https://"))
+
     def problem(self) -> str:
         """返回这条规则的问题描述，空字符串表示没问题。"""
         if not self.from_addr.strip():
             return "原地址为空"
         if not self.to_addr.strip():
             return "改为的地址为空"
+        if self.is_url_rule():
+            # 完整 URL 规则按字符串直接替换，不校验格式
+            return ""
         src = self.source()
         if src is None:
             return "原地址格式不正确"
@@ -150,8 +159,6 @@ class Rule:
             return "改为的地址不能使用通配符或正则"
         if not dst.host:
             return "改为的地址缺少主机名"
-        if dst.scheme and src.scheme and dst.scheme != src.scheme:
-            return "原地址与改为的地址协议不一致（HTTP 无法跳转到 HTTPS）"
         return ""
 
     # ---------- 匹配与改写 ----------
@@ -214,13 +221,67 @@ class Rule:
         )
 
 
-def apply_rules(rules: list[Rule], host: str, port: int, path: str = ""):
-    """按顺序找第一条命中的规则，返回 ``(主机, 端口, 路径, 命中的规则或 None)``。"""
+def _split_rewritten_url(text: str, fallback_scheme: str):
+    """把字面替换后的 URL 解析成 ``(scheme, host, port, path)``；解析不了返回 None。"""
+    candidate = (text or "").strip()
+    if not candidate.lower().startswith(("http://", "https://")):
+        candidate = f"{fallback_scheme or 'https'}://" + candidate
+    try:
+        parts = urlsplit(candidate)
+        scheme = (parts.scheme or "").lower()
+        if scheme not in DEFAULT_PORTS or not parts.hostname:
+            return None
+        port = parts.port or DEFAULT_PORTS[scheme]
+    except ValueError:
+        return None
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    return scheme, parts.hostname, port, path
+
+
+def apply_rules(
+    rules: list[Rule],
+    scheme: str,
+    host: str,
+    port: int,
+    path: str = "",
+    tunnel: bool = False,
+):
+    """按顺序找第一条命中的规则，返回 ``(scheme, 主机, 端口, 路径, 命中的规则或 None)``。
+
+    * 原地址带协议：把完整 URL 当字符串，命中前缀后用「改为」直接替换前缀、其余原样拼接。
+    * 原地址不带协议：保持原来的主机匹配 / 主机替换逻辑。
+    """
+    original_url = format_address(scheme, host, port, path)
     for rule in rules or []:
+        if not rule.enabled:
+            continue
+        if rule.is_url_rule():
+            src = rule.from_addr.strip()
+            dst = rule.to_addr.strip()
+            candidates = [original_url]
+            if tunnel and not original_url.endswith("/"):
+                candidates.append(original_url + "/")
+            for candidate in candidates:
+                if not candidate.startswith(src):
+                    continue
+                new_url = dst + candidate[len(src):]
+                parsed = _split_rewritten_url(new_url, scheme)
+                if parsed is None:
+                    continue
+                new_scheme, new_host, new_port, new_path = parsed
+                if tunnel:
+                    # 隧道模式看不到路径：只有「改为」不带额外路径时才能只换主机
+                    if new_path not in ("", "/") or new_scheme != scheme:
+                        continue
+                    new_path = ""
+                return new_scheme, new_host, new_port, new_path, rule
+            continue
         if rule.matches(host, port, path):
             new_host, new_port, new_path = rule.rewrite(host, port, path)
-            return new_host, new_port, new_path, rule
-    return host, port, path, None
+            return scheme, new_host, new_port, new_path, rule
+    return scheme, host, port, path, None
 
 
 def format_address(scheme: str, host: str, port: int, path: str = "") -> str:

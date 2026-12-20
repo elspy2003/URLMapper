@@ -85,6 +85,24 @@ Download `URLMapper.exe` from Releases, double-click it, and follow Quick start 
 
 The target program must be started from URLMapper so it inherits the proxy environment.
 
+## Rule semantics
+
+- **Full URL in From** (`http://` or `https://`): the rule is a literal string prefix replacement.
+  The request URL is compared with **From** as plain text; when it starts with that text, the prefix
+  is replaced with **To** and the remaining characters are appended verbatim. No slash is added or
+  removed and no validation is done.
+  - `https://github.com` → `https://gh-proxy.org/https://github.com` turns
+    `https://github.com/a/b` into `https://gh-proxy.org/https://github.com/a/b`.
+  - With `.../github.com/` as **To**, the same request becomes
+    `https://gh-proxy.org/https://github.com//a/b`.
+  - With `https://github.com/` as **From** and `https://gh-proxy.org` as **To**, it becomes
+    `https://gh-proxy.orga/b`.
+  - Target scheme written in **To** is honoured (`https://` connects with TLS, `http://` plain).
+- **Host-only From** (`github.com`, `*.xethub.hf.co`, `re:...`): the original host/port matching is
+  kept; the host and port are replaced and the path is preserved.
+- Path rewriting only works with **HTTPS decryption** enabled; tunnel mode can only swap the
+  target host.
+
 ## Build from source
 
 ```powershell
