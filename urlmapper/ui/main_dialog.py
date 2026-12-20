@@ -87,7 +87,7 @@ QPushButton#ruleToggle:unchecked {
 QPushButton#ruleToggle:unchecked:hover { background: #e9eef5; }
 QWidget#ruleCell { background: transparent; }
 QWidget#appRow { background: transparent; }
-QLabel#appRowName { font-size: 13px; font-weight: 600; color: #0f172a; }
+QLabel#appRowName { font-size: 12px; font-weight: 600; color: #0f172a; }
 QLabel#appRowDetail { font-size: 11px; color: #6b7785; }
 QLabel#statusLed { border-radius: 6px; }
 QLabel#statusLed[level="off"] { background: #cbd5e1; }
@@ -169,7 +169,7 @@ QPushButton#ruleToggle:unchecked {
 QPushButton#ruleToggle:unchecked:hover { background: #1c2530; }
 QWidget#ruleCell { background: transparent; }
 QWidget#appRow { background: transparent; }
-QLabel#appRowName { font-size: 13px; font-weight: 600; color: #e6edf3; }
+QLabel#appRowName { font-size: 12px; font-weight: 600; color: #e6edf3; }
 QLabel#appRowDetail { font-size: 11px; color: #7d8794; }
 QLabel#statusLed { border-radius: 6px; }
 QLabel#statusLed[level="off"] { background: #2a3644; }
@@ -375,13 +375,20 @@ class AppListRow(QWidget):
         self.setObjectName("appRow")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 4, 10, 4)
-        layout.setSpacing(10)
+        layout.setContentsMargins(6, 3, 6, 3)
+        layout.setSpacing(8)
 
         self.icon_label = QLabel()
         self.icon_label.setFixedSize(28, 28)
         if icon is not None and not icon.isNull():
-            self.icon_label.setPixmap(icon.pixmap(28, 28))
+            pm = icon.pixmap(28, 28)
+            # 系统图标有时返回 32x32（下一个可用尺寸），固定 28x28 的标签会把右侧裁掉
+            dpr = pm.devicePixelRatio() or 1.0
+            target = max(1, round(28 * dpr))
+            if pm.width() != target or pm.height() != target:
+                pm = pm.scaled(target, target, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                pm.setDevicePixelRatio(dpr)
+            self.icon_label.setPixmap(pm)
 
         self.name_label = QLabel(name)
         self.name_label.setObjectName("appRowName")
@@ -532,7 +539,7 @@ class MainDialog(QDialog):
         top.addWidget(self._card(self._build_panel()))
         top.setStretchFactor(0, 0)
         top.setStretchFactor(1, 1)
-        top.setSizes([264, 680])
+        top.setSizes([292, 660])
         vertical.addWidget(top)
         vertical.addWidget(self._card(self._build_activity(), (12, 10, 12, 10)))
         vertical.setStretchFactor(0, 3)

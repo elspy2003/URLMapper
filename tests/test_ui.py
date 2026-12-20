@@ -310,6 +310,9 @@ class UiSmokeTests(unittest.TestCase):
         try:
             widget = dialog.app_list.itemWidget(dialog.app_list.item(0))
             self.assertIsNotNone(widget)
+            pixmap = widget.icon_label.pixmap()
+            if pixmap is not None:
+                self.assertLessEqual(pixmap.width() / pixmap.devicePixelRatio(), 28.01)
             self.assertEqual(widget.led.property("level"), "off")
             self.assertEqual(widget.led.toolTip(), "未启动")
 
