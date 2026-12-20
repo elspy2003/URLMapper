@@ -32,6 +32,39 @@ class UiSmokeTests(unittest.TestCase):
         try:
             self.assertEqual(dialog.app_list.count(), 0)
             self.assertFalse(dialog.start_btn.isEnabled())
+            # 空列表时「导入配置…」仍可用，「导出配置…」无可导出内容而禁用
+            self.assertTrue(dialog.import_rules_btn.isEnabled())
+            self.assertFalse(dialog.export_rules_btn.isEnabled())
+        finally:
+            dialog.close()
+
+    def test_import_config_works_from_empty_list(self):
+        from unittest.mock import patch
+
+        from PyQt5.QtWidgets import QFileDialog, QMessageBox
+
+        from urlmapper.config import AppEntry, export_apps_config
+
+        payload = export_apps_config(
+            [
+                AppEntry(id="e1", name="msedge.exe", path=r"C:\Edge\msedge.exe", port=8900),
+                AppEntry(id="e2", name="demo.exe", path=r"D:\demo.exe", port=8901),
+            ]
+        )
+        path = Path(self._tmp.name) / "import.json"
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        dialog = MainDialog(self.store)
+        try:
+            self.assertEqual(dialog.app_list.count(), 0)
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")), patch.object(
+                QMessageBox, "question", return_value=QMessageBox.Yes
+            ), patch.object(QMessageBox, "information", return_value=None):
+                dialog._import_config()
+            self.assertEqual(dialog.app_list.count(), 2)
+            self.assertEqual([a.name for a in self.store.apps], ["msedge.exe", "demo.exe"])
+            self.assertEqual(dialog.path_edit.text(), r"C:\Edge\msedge.exe")
+            self.assertTrue(dialog.export_rules_btn.isEnabled())
+            self.assertTrue(dialog.start_btn.isEnabled())
         finally:
             dialog.close()
 

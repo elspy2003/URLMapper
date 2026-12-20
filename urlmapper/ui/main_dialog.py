@@ -852,7 +852,6 @@ class MainDialog(QDialog):
             self.add_rule_btn,
             self.edit_rule_btn,
             self.del_rule_btn,
-            self.import_rules_btn,
             self.export_rules_btn,
             self.mitm_check,
             self.cert_btn,
@@ -862,6 +861,8 @@ class MainDialog(QDialog):
             self.stop_btn,
         ):
             widget.setEnabled(enabled)
+        # 导入配置在没有任何应用时也必须可用（导入后应用列表会自动出现）
+        self.import_rules_btn.setEnabled(True)
         if not enabled:
             self.status_label.setText("先在左侧添加要重定向的应用")
             self.status_label.setStyleSheet(self._status_style(False))
