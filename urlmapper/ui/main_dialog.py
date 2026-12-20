@@ -41,6 +41,7 @@ from ..launcher import AppProcess, proxy_environment
 from ..mitm import MitmManager
 from ..proxy_server import ProxyServer
 from ..resources import icon_path
+from ..rules import Rule
 from .cert_dialog import CertDialog
 from .rule_dialog import RuleDialog
 
@@ -70,6 +71,19 @@ QPushButton#primary {
 }
 QPushButton#primary:hover { background: #3b82f6; }
 QPushButton#primary:disabled { background: #b8cdf3; border-color: #b8cdf3; }
+QPushButton#ruleToggle {
+    border-radius: 11px; padding: 2px 8px; font-weight: 600; font-size: 12px;
+    min-width: 58px;
+}
+QPushButton#ruleToggle:checked {
+    background: #10b981; border: 1px solid #10b981; color: #ffffff;
+}
+QPushButton#ruleToggle:checked:hover { background: #0ea472; }
+QPushButton#ruleToggle:unchecked {
+    background: #f1f4f8; border: 1px solid #d8e0ea; color: #8a94a3;
+}
+QPushButton#ruleToggle:unchecked:hover { background: #e9eef5; }
+QWidget#ruleCell { background: transparent; }
 QListWidget {
     background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 10px; outline: none;
 }
@@ -130,6 +144,19 @@ QPushButton#primary {
 }
 QPushButton#primary:hover { background: #4b95ff; }
 QPushButton#primary:disabled { background: #1c3a5e; border-color: #1c3a5e; color: #7f93a8; }
+QPushButton#ruleToggle {
+    border-radius: 11px; padding: 2px 8px; font-weight: 600; font-size: 12px;
+    min-width: 58px;
+}
+QPushButton#ruleToggle:checked {
+    background: #2ee6a8; border: 1px solid #7ff5cf; color: #04231b;
+}
+QPushButton#ruleToggle:checked:hover { background: #54f0bd; }
+QPushButton#ruleToggle:unchecked {
+    background: #151b22; border: 1px solid #2a3542; color: #7d8794;
+}
+QPushButton#ruleToggle:unchecked:hover { background: #1c2530; }
+QWidget#ruleCell { background: transparent; }
 QListWidget {
     background: #0f141a; border: 1px solid #1e2732; border-radius: 10px; outline: none;
 }
@@ -315,7 +342,7 @@ class CopyableTable(QTableWidget):
 
 class MainDialog(QDialog):
     ACTIVITY_DEFAULT_WIDTHS = [86, 380, 60, 170, 150]
-    RULE_DEFAULT_WIDTHS = [64, 300, 300]
+    RULE_DEFAULT_WIDTHS = [96, 300, 300]
 
     def __init__(self, store: Store, parent=None):
         super().__init__(parent)
@@ -553,7 +580,6 @@ class MainDialog(QDialog):
         self.rule_table.setShowGrid(False)
         self.rule_table.setToolTip("表头分隔线可拖动调整列宽，双击分隔线按内容自适应")
         self._setup_table_header(self.rule_table, self.RULE_DEFAULT_WIDTHS, "rule_widths")
-        self.rule_table.itemChanged.connect(self._on_rule_item_changed)
         self.rule_table.cellDoubleClicked.connect(lambda _row, _col: self._edit_rule())
         layout.addWidget(self.rule_table, 1)
 
@@ -791,13 +817,10 @@ class MainDialog(QDialog):
             if app.upstream:
                 self.upstream_edit.setText(app.upstream)
 
+            self.rule_table.setRowCount(0)
             self.rule_table.setRowCount(len(app.rules))
             for row, rule in enumerate(app.rules):
-                check = QTableWidgetItem()
-                check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                check.setCheckState(Qt.Checked if rule.enabled else Qt.Unchecked)
-                check.setData(Qt.UserRole, row)
-                self.rule_table.setItem(row, 0, check)
+                self.rule_table.setCellWidget(row, 0, self._make_rule_toggle(app, rule))
                 self.rule_table.setItem(row, 1, QTableWidgetItem(rule.from_addr))
                 self.rule_table.setItem(row, 2, QTableWidgetItem(rule.to_addr))
             self._rebuild_activity(app.id)
@@ -993,16 +1016,31 @@ class MainDialog(QDialog):
         self._fill_panel(app)
         self._refresh_item(app)
 
-    def _on_rule_item_changed(self, item: QTableWidgetItem) -> None:
-        if self._loading or item.column() != 0:
+    def _make_rule_toggle(self, app: AppEntry, rule: Rule) -> QWidget:
+        """规则「启用」列：亮绿色按钮表示已启用，灰色「未启用」表示停用。"""
+        holder = QWidget()
+        holder.setObjectName("ruleCell")
+        layout = QHBoxLayout(holder)
+        layout.setContentsMargins(6, 2, 6, 2)
+        layout.setAlignment(Qt.AlignCenter)
+        button = QPushButton("已启用" if rule.enabled else "未启用")
+        button.setObjectName("ruleToggle")
+        button.setCheckable(True)
+        button.setChecked(rule.enabled)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setToolTip("点击切换启用 / 停用")
+        button.toggled.connect(
+            lambda checked, a=app, r=rule, b=button: self._on_rule_toggled(a, r, checked, b)
+        )
+        layout.addWidget(button)
+        return holder
+
+    def _on_rule_toggled(self, app: AppEntry, rule: Rule, checked: bool, button: QPushButton) -> None:
+        if self._loading:
             return
-        app = self._current_app()
-        if app is None:
-            return
-        row = item.row()
-        if 0 <= row < len(app.rules):
-            app.rules[row].enabled = item.checkState() == Qt.Checked
-            self.store.save()
+        rule.enabled = bool(checked)
+        button.setText("已启用" if checked else "未启用")
+        self.store.save()
 
     # ------------------------------------------------------------------ 选项
     def _on_mitm_toggled(self, checked: bool) -> None:

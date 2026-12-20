@@ -22,6 +22,7 @@ without the consent of the people involved.
 - Per-app proxy: each app gets its own local port, only traffic it starts is affected.
 - Live activity table: host, full URL (when decrypted), rule hit, HTTP status and bytes.
 - Rules: `from URL → to URL`, wildcard / `re:` host patterns, optional path prefix rewrite.
+  Every rule row has an enable button: bright green "已启用" when active, grey "未启用" when off.
 - Two modes:
   - **Tunnel** (default): only swaps the CONNECT target, no certificate needed. Works when the
     replacement host presents a certificate valid for the original host (same-domain aliases).

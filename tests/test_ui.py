@@ -7,7 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from urlmapper.config import Store  # noqa: E402
 from urlmapper.rules import Rule  # noqa: E402
@@ -144,6 +144,32 @@ class UiSmokeTests(unittest.TestCase):
                 header.resizeSection(0, 180)
                 self.assertEqual(table.columnWidth(0), 180)
                 self.assertGreaterEqual(header.minimumSectionSize(), 40)
+        finally:
+            dialog.close()
+
+    def test_rule_toggle_button(self):
+        app = self.store.add_app(str(Path(__file__).resolve()))
+        app.rules.append(Rule(from_addr="https://a.test", to_addr="https://b.test"))
+        self.store.save()
+        dialog = MainDialog(self.store)
+        try:
+            holder = dialog.rule_table.cellWidget(0, 0)
+            self.assertIsNotNone(holder)
+            button = holder.findChild(QPushButton)
+            self.assertIsNotNone(button)
+            self.assertTrue(button.isChecked())
+            self.assertEqual(button.text(), "已启用")
+
+            button.click()
+            self.assertFalse(button.isChecked())
+            self.assertEqual(button.text(), "未启用")
+            self.assertFalse(app.rules[0].enabled)
+            self.assertFalse(Store(Path(self._tmp.name) / "config.json").apps[0].rules[0].enabled)
+
+            button.click()
+            self.assertTrue(button.isChecked())
+            self.assertEqual(button.text(), "已启用")
+            self.assertTrue(Store(Path(self._tmp.name) / "config.json").apps[0].rules[0].enabled)
         finally:
             dialog.close()
 
