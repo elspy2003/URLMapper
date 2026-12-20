@@ -90,10 +90,10 @@ QWidget#appRow { background: transparent; }
 QLabel#appRowName { font-size: 13px; font-weight: 600; color: #0f172a; }
 QLabel#appRowDetail { font-size: 11px; color: #6b7785; }
 QLabel#statusLed { border-radius: 6px; }
-QLabel#statusLed[level="off"] { background: #d5dde7; border: 1px solid #c2cedd; }
-QLabel#statusLed[level="on-green"] { background: #2fbf71; border: 1px solid #1c8f52; }
-QLabel#statusLed[level="on-red"] { background: #e5484d; border: 1px solid #b82e33; }
-QLabel#statusLed[level="on-yellow"] { background: #e8b93f; border: 1px solid #bf9223; }
+QLabel#statusLed[level="off"] { background: #cbd5e1; }
+QLabel#statusLed[level="on-green"] { background: #2fbf71; }
+QLabel#statusLed[level="on-red"] { background: #e5484d; }
+QLabel#statusLed[level="on-yellow"] { background: #e8b93f; }
 QListWidget {
     background: #fbfcfe; border: 1px solid #e6ebf1; border-radius: 12px; outline: none;
 }
@@ -172,10 +172,10 @@ QWidget#appRow { background: transparent; }
 QLabel#appRowName { font-size: 13px; font-weight: 600; color: #e6edf3; }
 QLabel#appRowDetail { font-size: 11px; color: #7d8794; }
 QLabel#statusLed { border-radius: 6px; }
-QLabel#statusLed[level="off"] { background: #1b2430; border: 1px solid #354252; }
-QLabel#statusLed[level="on-green"] { background: #34c77b; border: 1px solid #7ff0b5; }
-QLabel#statusLed[level="on-red"] { background: #e5484d; border: 1px solid #ff9a9e; }
-QLabel#statusLed[level="on-yellow"] { background: #e8b93f; border: 1px solid #ffe08a; }
+QLabel#statusLed[level="off"] { background: #2a3644; }
+QLabel#statusLed[level="on-green"] { background: #34c77b; }
+QLabel#statusLed[level="on-red"] { background: #e5484d; }
+QLabel#statusLed[level="on-yellow"] { background: #e8b93f; }
 QListWidget {
     background: #0d131a; border: 1px solid #1c2530; border-radius: 12px; outline: none;
 }
